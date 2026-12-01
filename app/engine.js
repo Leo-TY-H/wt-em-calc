@@ -150,11 +150,13 @@
   }
   // The EM page's engine settings: throttle (%), Manual engine controls, Automatic propeller control and the propeller
   // setting (%); pitch is what they request: 'auto', or the manual setting. Full throttle is 110%, or 100% for aircraft
-  // without WEP (app.js noWep: the game's throttle stops there).
+  // without WEP (app.js noWep: the game's throttle stops there). That is the lever; the slider, legend and SFC axis
+  // show the game's reading of it (app.js throttleTop, throttleReading).
   // c: the EM page's mass settings (fuel, flaps, loadout, ammunition, additional mass), normalized as app.js
   // aircraftConditions does: ammunition only where the aircraft has it, flaps 0 without flaps, loadouts per aircraft.
   const FRESH = {throttle: null, manual: false, auto: true, setting: '50', pitch: 'auto', c: null};
   const full = (aircraft_id, version) => noWep(aircraft_id, version) ? '100' : '110';
+  const reading = entry => Math.round(throttleReading(+entry.throttle, throttleTop(entry.aircraft_id, entry.version)));
   function massSettings(aircraft_id, from, version) {
     const a = metaOf(version).aircraft[aircraft_id] ?? catalog()[aircraft_id], d = state.meta.defaults, c = {fuel_percent: d.fuel_percent, extra_mass_kg: d.extra_mass_kg, flaps_percent: 0,
       loadout: '', stores_released: false, default_ammunition: d.default_ammunition, ammunition_vehicle: '', ...(from || {})};
@@ -223,7 +225,7 @@
     if (variants) el('engine-vehicle').value = entry.c.ammunition_vehicle;
     el('engine-apply-all').disabled = entries.length < 2; el('engine-apply-status').textContent = '';
     showLoadoutSummary(entry);
-    el('engine-throttle').max = full(entry.aircraft_id); el('engine-throttle').value = entry.throttle; el('engine-manual').checked = entry.manual;
+    el('engine-throttle').max = throttleTop(entry.aircraft_id, entry.version); el('engine-throttle').value = reading(entry); el('engine-manual').checked = entry.manual;
     el('engine-boosters').checked = !!entry.c.boosters;el('engine-booster-fuel').value = entry.c.booster_fuel_percent ?? 100;
     el('engine-pitch-auto').checked = entry.auto; el('engine-pitch').value = entry.setting;
     el('engine-pitch-name').textContent = kind === 'RPM governor' ? 'Propeller RPM setting' : kind === 'Blade angle' ? 'Propeller blade-angle setting' : 'Propeller control';
@@ -252,7 +254,7 @@
   function saveSettings() {
     syncSettings();
     const entry = entries.find(e => e.id === editing); if (!entry) return;
-    Object.assign(entry, {throttle: el('engine-throttle').value, manual: el('engine-manual').checked, auto: el('engine-pitch-auto').checked, setting: el('engine-pitch').value});
+    Object.assign(entry, {throttle: String(throttleLever(+el('engine-throttle').value, +el('engine-throttle').max)), manual: el('engine-manual').checked, auto: el('engine-pitch-auto').checked, setting: el('engine-pitch').value});
     settlePitch(entry);
     const mass = Number(el('engine-mass').value);
     Object.assign(entry.c, {fuel_percent: Number(el('engine-fuel').value), flaps_percent: Number(el('engine-flaps').value),
@@ -400,7 +402,7 @@
   const available = (q, list) => list.some(d => (!QUANTITIES[q].props || propeller(aircraftOf(d.entry))) &&
     d.result.modes.some(m => m[shown.axis].some(r => Number.isFinite(QUANTITIES[q].y(r, d.result)))));
   // Legend: aircraft · number, then the settings that differ from the defaults (full throttle, automatic pitch).
-  const entryName = (d, swept) => `${cleanName(d.result.name)} · ${d.index + 1}${versionSuffix(d.entry)}${!swept && d.entry.throttle !== full(d.entry.aircraft_id, d.entry.version) ? ` · ${d.entry.throttle}%` : ''}${d.entry.pitch !== 'auto' ? ` · ${d.entry.pitch}% pitch` : ''}${d.entry.c?.boosters ? ' · boosters on' : ''}`;
+  const entryName = (d, swept) => `${cleanName(d.result.name)} · ${d.index + 1}${versionSuffix(d.entry)}${!swept && d.entry.throttle !== full(d.entry.aircraft_id, d.entry.version) ? ` · ${reading(d.entry)}%` : ''}${d.entry.pitch !== 'auto' ? ` · ${d.entry.pitch}% pitch` : ''}${d.entry.c?.boosters ? ' · boosters on' : ''}`;
   function render() {
     const list = displayed(), chart = el('engine-chart');
     if (!list.length) {
@@ -535,9 +537,9 @@
   const PANELS = {
     bsfc: {x: r => r.shaft_hp, y: r => r.bsfc, xTitle: 'Shaft power (hp)', yTitle: 'BSFC (kg/hp·h)',
       hover: label => `${label} %{y:.4f} kg/hp·h<br>%{x:,.0f} hp`},
-    tsfc: {x: r => r.throttle_percent, y: r => r.tsfc, xTitle: 'Throttle (%)', yTitle: 'TSFC (kg/kgf·h)',
+    tsfc: {x: (r, top) => throttleReading(r.throttle_percent, top), y: r => r.tsfc, xTitle: 'Throttle (%)', yTitle: 'TSFC (kg/kgf·h)',
       hover: label => `${label} %{y:.4f} kg/kgf·h<br>throttle %{x:.2f}%`},
-    rocket: {x: r => r.throttle_percent, y: r => r.fuel_kgs, xTitle: 'Throttle (%)', yTitle: 'Fuel flow (kg/s)',
+    rocket: {x: (r, top) => throttleReading(r.throttle_percent, top), y: r => r.fuel_kgs, xTitle: 'Throttle (%)', yTitle: 'Fuel flow (kg/s)',
       hover: () => 'Fuel flow %{y:.4f} kg/s<br>throttle %{x:.2f}%'}};
   function renderSfc(list) {
     const panels = {bsfc: [], tsfc: [], rocket: []};
@@ -545,17 +547,18 @@
       // The server's curves (engine_performance.sfc_curves), one per distinct engine of each kind; engines that differ
       // get their numbers in the legend.
       const turboprop = aircraftOf(d.entry)?.propulsion === 'turboprop';
-      for (const key of Object.keys(panels)) for (const curve of mode.sfc[key]) panels[key].push({d, mode, rows: curve.rows,
+      // throttle_top: the curve's engine's reading at full lever (a server without it: the lever itself).
+      for (const key of Object.keys(panels)) for (const curve of mode.sfc[key]) panels[key].push({d, mode, rows: curve.rows, top: curve.throttle_top || 110,
         ok: r => Number.isFinite(PANELS[key].y(r)), label: key === 'bsfc' ? 'BSFC' : turboprop ? 'Turbine TSFC' : 'TSFC',
         suffix: mode.sfc[key].length > 1 ? ` · engine ${curve.engines.map(i => i + 1).join('/')}` : ''});
     }
     const used = Object.keys(panels).filter(k => panels[k].length), gap = .08, width = (1 - gap * (used.length - 1)) / used.length, traces = [];
     const axisStyle = {gridcolor: 'rgba(240,240,250,.09)', zeroline: false, tickfont: {size: 12}, separatethousands: true};
-    const title = text => ({text, standoff: 8, font: {size: 13}}), top = Math.max(...list.map(d => +full(d.entry.aircraft_id))), layout = {};
+    const title = text => ({text, standoff: 8, font: {size: 13}}), top = Math.max(...list.map(d => throttleTop(d.entry.aircraft_id, d.entry.version))), layout = {};
     used.forEach((key, n) => {
       const panel = PANELS[key], axis = n ? String(n + 1) : '';
-      for (const {d, mode, rows, ok, label, suffix} of panels[key]) traces.push({type: 'scatter', mode: 'lines',
-        x: rows.map(r => ok(r) ? panel.x(r) : null), y: rows.map(r => ok(r) ? panel.y(r) : null), xaxis: 'x' + axis, yaxis: 'y' + axis,
+      for (const {d, mode, rows, top, ok, label, suffix} of panels[key]) traces.push({type: 'scatter', mode: 'lines',
+        x: rows.map(r => ok(r) ? panel.x(r, top) : null), y: rows.map(r => ok(r) ? panel.y(r) : null), xaxis: 'x' + axis, yaxis: 'y' + axis,
         name: entryName(d, true) + suffix, legendgroup: d.entry.id + suffix, showlegend: !traces.some(t => t.legendgroup === d.entry.id + suffix),
         meta: {entry: d.entry.id, mode: mode.key, rows}, line: {color: d.color, width: 2.2}, connectgaps: false, hoverlabel: {bordercolor: d.color},
         hovertemplate: `${panel.hover(label)}<extra>${escapeText(entryName(d, true) + suffix)}</extra>`});

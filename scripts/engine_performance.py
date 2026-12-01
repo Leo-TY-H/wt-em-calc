@@ -74,6 +74,54 @@ def without_wep():
     return sorted(out)
 
 
+def engine_throttle_top(boost, kind, controllable):
+    """One engine's throttle reading (%) at full lever on the game's HUD (Leo, 2026-11-30: the Yak-23 reads 112%; aces.exe
+    0x1418aa170 and the older HUD's 0x1418a0782, the same rule): 100 where the lever stops at 100% (ThrottleBoost <= 1,
+    see without_wep). With the lever at 110%, an engine whose WEP is on (boost flag engine+0xbc, the jet rule
+    engine_commands.afterburner_command) reads the lever, 110; any other reads 100 x ThrottleBoost in float32, plus 0.5,
+    truncated, and between 100% and full lever 100 + (lever % - 100) x (that - 100) / 10. An engine that would still
+    read 100 at full lever (ThrottleBoost 1.001) keeps the lever's 110, so its last 10% of lever stays selectable."""
+    from component_assembly import add, mul
+    from engine_commands import afterburner_command
+    if not boost > 1.:return 100
+    reading = int(add(mul(f32(100.), f32(boost)), f32(.5)))
+    return 110 if afterburner_command(True, kind, controllable) or reading <= 100 else reading
+
+
+def fm_throttle_top(e):
+    """engine_throttle_top of a flight-model engine block."""
+    boost = e.get('Afterburner', {})
+    return engine_throttle_top(e.get('Main', {}).get('ThrottleBoost', 1.), boost.get('Type', 0), boost.get('IsControllable', True))
+
+
+@lru_cache(maxsize=1)
+def throttle_tops():
+    """{aircraft: reading} for the aircraft whose full throttle reads neither 100% nor 110% in the game: the highest
+    of their main engines' readings (engine_throttle_top; one lever moves every engine). The pages' throttle sliders
+    show the game's reading and send the lever setting (app.js throttleLever); the solver is unchanged."""
+    from aircraft_catalog import load
+    from jet_catalog import engines
+    out = {}
+    for name in AIRCRAFT:
+        row = AIRCRAFT[name]
+        if not row.get('supported'):continue
+        try:mains = [e for _, e in engines(load(name)) if (e.get('Main', {}).get('Type') == 'Rocket') == (row['propulsion'] == 'rocket')]
+        except (OSError, ValueError, KeyError):continue
+        tops = [fm_throttle_top(e) for e in mains]
+        if tops and max(tops) not in (100, 110):out[name] = max(tops)
+    return out
+
+
+def throttle_reading(lever, top):
+    """The game's throttle reading (%) at a lever setting (%) for a full-lever reading `top` (engine_throttle_top)."""
+    return min(lever, 100.) if lever <= 100. or top <= 100. else 100. + (lever - 100.) * (top - 100.) / 10.
+
+
+def throttle_label(name, lever):
+    """An aircraft's throttle reading at a lever setting (%), as text."""
+    return f'{throttle_reading(lever, 100. if name in without_wep() else throttle_tops().get(name, 110.)):g}%'
+
+
 # The EM page's mass settings the popup carries (Leo, 2026-10-28), as JSON text so results can be cached; with them the
 # 'Booster on' setting (rocket boosters lit, Leo 2026-11-15), which goes with the loadout that fits the boosters.
 MASS = ('fuel_percent', 'extra_mass_kg', 'flaps_percent', 'loadout', 'stores_released', 'default_ammunition', 'ammunition_vehicle', 'boosters',
@@ -533,32 +581,40 @@ def sfc_curves(name, chart, propulsion):
     jet or turbine (turbine_tsfc); rocket: fuel flow (kg/s) against throttle per motor (rocket_general.step at the
     motor's MaxThrMult cap, as rocket_em.RocketUnit runs it). Every 1% of throttle from 0 to the engine's own stop in
     the game (aces.exe pilot throttle cap, see without_wep: 110% when its ThrottleBoost > 1, else 100%); equal curves of
-    several engines are one, with every engine listed."""
+    several engines are one, with every engine listed. Each curve carries throttle_top, its engine's reading at full
+    lever on the game's HUD (engine_throttle_top), for the page's throttle axis."""
+    from aircraft_catalog import load
+    from jet_catalog import engines
     from rocket_general import step
     def throttles(boost):
         top = 110. if boost > 1. else 100.
         return range(int(top) + 1)
     out = dict(bsfc=bsfc_curves(chart) if propulsion not in ('jet', 'rocket') else [], tsfc=[], rocket=[])
-    def add(kind, index, rows):
-        same = next((c for c in out[kind] if c['rows'] == rows), None)
+    def add(kind, index, rows, top):
+        same = next((c for c in out[kind] if c['rows'] == rows and c['throttle_top'] == top), None)
         if same:same['engines'].append(index)
-        else:out[kind].append(dict(engines=[index], rows=rows))
+        else:out[kind].append(dict(engines=[index], rows=rows, throttle_top=top))
     if propulsion == 'rocket':
-        from aircraft_catalog import load
-        from jet_catalog import engines
         caps = [f32(min(1.1, e['Main'].get('MaxThrMult', 1.1))) for _, e in engines(load(name)) if e['Main']['Type'] == 'Rocket']
         for i, (u, cap) in enumerate(zip(chart.engine.units, caps)):
             add('rocket', i, [dict(throttle_percent=x, fuel_kgs=step(u.properties, dict(throttle=min(f32(x / 100.), cap), running=7 if x > 0. else 0))['consumption'])
-                              for x in throttles(u.properties['properties']['throttle_boost'])])
+                              for x in throttles(u.properties['properties']['throttle_boost'])],
+                engine_throttle_top(u.properties['properties']['throttle_boost'], 0, False))
     elif propulsion == 'jet':
         for i, u in enumerate(main_units(chart)):
             limit = u.ep['omega_limit']
-            add('tsfc', i, [dict(throttle_percent=x, tsfc=turbine_tsfc(u.jet, u.ep['throttle_boost'], limit, x)) for x in throttles(u.ep['throttle_boost'])])
+            add('tsfc', i, [dict(throttle_percent=x, tsfc=turbine_tsfc(u.jet, u.ep['throttle_boost'], limit, x)) for x in throttles(u.ep['throttle_boost'])],
+                engine_throttle_top(u.ep['throttle_boost'], u.boost_type, u.boost_controllable))
     else:
+        # The propeller aircraft's engines are the flight model's engine blocks in order (checked by ThrottleBoost).
+        blocks = [e for _, e in engines(load(name))]
         for i, e in enumerate(chart.engine.properties['engines']):
             if e['family'] not in (2, 5):continue
             p = e['properties'];limit = p['turbo_allowed'] if e['family'] == 5 else p['omega_limit']
-            add('tsfc', i, [dict(throttle_percent=x, tsfc=turbine_tsfc(e['turbine'], p['throttle_boost'], limit, x)) for x in throttles(p['throttle_boost'])])
+            block = blocks[i] if len(blocks) == len(chart.engine.properties['engines']) else {}
+            known = f32(block.get('Main', {}).get('ThrottleBoost', 0.)) == p['throttle_boost']
+            add('tsfc', i, [dict(throttle_percent=x, tsfc=turbine_tsfc(e['turbine'], p['throttle_boost'], limit, x)) for x in throttles(p['throttle_boost'])],
+                fm_throttle_top(block) if known else 110 if p['throttle_boost'] > 1. else 100)
     return out
 TOLERANCE = .0005  # of each plotted quantity's range over the sweep: the largest straight-line midpoint error kept
 EXTRA = 1500       # most refinement points added to one sweep
@@ -1855,7 +1911,7 @@ def compute_surface(name, throttle=110., pitch=None, level=False, mass='{}', alt
             surface.update(axis=axis, fixed=fixed, step=1, altitude_range=[h_lo, h_hi], speed_range=[v_lo, v_hi])
         else:surface, chart = _checked_surface(name, entry, prop, throttle, pitch, mass, level, h_lo, h_hi, v_lo, v_hi)
     engines = chart.engine.properties['engines'] if prop else []
-    mode = dict(key='throttle', label=f'{throttle:g}%', level=bool(level), surface=surface)
+    mode = dict(key='throttle', label=throttle_label(name, throttle), level=bool(level), surface=surface)
     return dict(aircraft_id=name, name=entry['name'], propulsion=entry['propulsion'], altitude_m=h_lo,
                 speed_kmh=v_lo, throttle_percent=throttle, pitch_percent=pitch, modes=[mode],
                 engine_count=len(engines) if prop else len(main_units(chart)), mass_kg=float(chart.mass['mass']),
@@ -2305,7 +2361,7 @@ def compute(name, altitude_m, speed_kmh, throttle=110., pitch=None, report=None,
     with LOCK:
         chart = solver(name, altitude_m, throttle, pitch, mass)
         altitudes, speeds = sweeps(entry['propulsion'], altitudes, within_limit(chart, speeds or SPEEDS.get(entry['propulsion'], (0., 800.))))
-        mode = dict(key='throttle', label=f'{throttle:g}%', level=bool(level))
+        mode = dict(key='throttle', label=throttle_label(name, throttle), level=bool(level))
         for axis, xs, fixed in (('altitude', altitudes, speed_kmh), ('speed', speeds, altitude_m)):
             if sweep not in (None, axis):continue
             if prop and not level and EXACT_CURVES and len(xs):

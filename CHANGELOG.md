@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026.11.30.1
+
+- **The throttle slider reads like the game's HUD.** Engines with no WEP system but extra throttle travel show their own top value in the game, and the slider now stops there: 112% for the Yak-23, Yak-30D, La-15 and La-174, 109% for the Meteor F Mk 3, 108% for the He 162 A-2, Me 262 C-2b and MiG-9 (l), 106% for the Kikka, 105% for the P-59A, 104% for the Su-25T, Su-25SM3 and Su-39, 102% for the SK60B, 101% for the G.91 R/1, R/3, R/4 and the B-66B. Values between 100% and the top are spread as the game spreads them.
+- Other aircraft keep 100% or 110%. Thrust and every chart at full throttle are unchanged: full slider was already full lever.
+- The engine page's legend and its SFC throttle axis use the same reading.
+
 ## 2026.11.21.1
 
 - **The altitude envelope is about twice as fast**, two to three times for most aircraft. Each row is now marched with the EM chart's own compiled level-flight step. Examples at Smooth: Bf 109 F-4 2.2 s to 1.5 s, B-17G 7.8 s to 3.5 s, F-4E 9.4 s to 3.3 s, MiG-25PD 13.7 s to 4.9 s.

@@ -131,6 +131,12 @@ function normalizeManualControls(values,aircraft){
 }
 // Aircraft without WEP (server's no_wep list): the game's throttle stops at 100% (Leo, 2026-10-28).
 const noWep=(name,version)=>!!name&&!!metaOf(version)?.no_wep?.includes(name);
+// The throttle sliders read as the game's HUD does (Leo, 2026-11-30; engine_performance.engine_throttle_top): full lever
+// reads 100%, 110% (WEP) or, for an engine with ThrottleBoost but no WEP, ThrottleBoost x 100 (Yak-23 112%; the server's
+// throttle_max), with the readings between 100% and that spread evenly. Settings and requests keep the lever (0-110%).
+const throttleTop=(name,version)=>noWep(name,version)?100:(name&&metaOf(version)?.throttle_max?.[name])||110;
+const throttleReading=(lever,top)=>lever<=100||top<=100?Math.min(lever,100):100+(lever-100)*(top-100)/10;
+const throttleLever=(reading,top)=>reading<=100||top<=100?Math.min(reading,100):100+(reading-100)*10/(top-100);
 const aircraftConditions=(name,c,version)=>{const values=modeConditions(c);if(noWep(name,version)){values.throttle=Math.min(values.throttle,1);values.afterburner=false;}const aircraft=metaOf(version).aircraft[name]??state.meta.aircraft[name];const ammo=aircraft.ammunition;if(!ammo?.variants?.[values.ammunition_vehicle])values.ammunition_vehicle=ammo?.vehicle_id||'';if(!ammunitionFor(aircraft,values.ammunition_vehicle)?.supported)values.default_ammunition=false;values.flaps_percent=Math.max(0,Math.min(100,Math.round(values.flaps_percent||0)));if(!aircraft.has_flaps)values.flaps_percent=0;if(['jet','rocket'].includes(aircraft.propulsion))values.engine_control_mode='automatic';if(!aircraft.loadouts?.supported||!values.loadout){values.loadout='';values.stores_released=false;}values.booster_fuel_percent=Math.max(0,Math.min(100,Math.round(values.booster_fuel_percent??100)));
   if(!('booster_fuel_percent' in state.meta.defaults))delete values.booster_fuel_percent;
   if(!boostersFitted(name,aircraft,values,version)||values.booster_fuel_percent===0)values.boosters=false;return normalizeManualControls(values,aircraft);};
@@ -155,7 +161,7 @@ function saveCondition(){
     default_ammunition:$('default-ammunition').checked,ammunition_vehicle:$('ammunition-vehicle').value,
     manual_engine_controls:$('manual-engine-controls').checked,propeller_pitch_auto:$('propeller-pitch-auto').checked,boosters:$('boosters').checked,
     ...fixedSolverConditions,structural_limits:$('flutter-on').checked,
-    throttle:+$('throttle').value/100,afterburner:+$('throttle').value>100,
+    throttle:throttleLever(+$('throttle').value,+$('throttle').max)/100,afterburner:+$('throttle').value>100,
     ...(mode=>({control_mode:mode,instructor:CONTROL_MODES[mode].instructor,torque_gyro:!CONTROL_MODES[mode].autotrim,
       ...('autotrim' in state.meta.defaults?{autotrim:CONTROL_MODES[mode].autotrim}:{})}))(document.querySelector('input[name=control-mode]:checked')?.value||'mouse_aim'),
     // A server without the turn setting (older release) gets no turn_direction and calculates left turns.
@@ -179,7 +185,7 @@ function showCondition(id){
   showAmmunition(aircraft);
   showLoadout();
   // The cap first: a range input clamps a value above its current max.
-  $('throttle').max=noWep(id&&state.entries.find(e=>e.id===id).aircraft_id,id&&state.entries.find(e=>e.id===id).version)?100:110;$('throttle').value=c.throttle*100;
+  $('throttle').max=throttleTop(id&&state.entries.find(e=>e.id===id).aircraft_id,id&&state.entries.find(e=>e.id===id).version);$('throttle').value=Math.round(throttleReading(c.throttle*100,+$('throttle').max));
   $('control-'+controlMode(c).replace('_','-')).checked=true;
   // A server without the autotrim setting (older release) has no Realistic mode.
   $('control-realistic').closest('label').hidden=!('autotrim' in state.meta.defaults);
@@ -257,7 +263,7 @@ function populate(c) {
   $('quality').value=selected;showCondition(state.entries[0]?.id);renderEntries();syncLabels();
 }
 function syncLabels(){
-  $('throttle').max=noWep(state.entries.find(e=>e.id===state.editing)?.aircraft_id,state.entries.find(e=>e.id===state.editing)?.version)?100:110;
+  $('throttle').max=throttleTop(state.entries.find(e=>e.id===state.editing)?.aircraft_id,state.entries.find(e=>e.id===state.editing)?.version);
   $('fuel-label').textContent=$('fuel').value+'%';$('throttle-label').textContent=fmt(+$('throttle').value,0)+'%';
   $('sweep-label').textContent=$('sweep').value+'%';
   const editingEntry=state.entries.find(e=>e.id===state.editing),aircraft=editingEntry&&rowOf(editingEntry);
