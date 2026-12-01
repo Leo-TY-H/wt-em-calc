@@ -328,8 +328,8 @@ def start_cache_key():
 
 def save_start_cache(output):
     from aircraft_catalog import catalog
-    from engine_performance import without_wep
-    output.write(gzip.compress(pickle.dumps(dict(key=start_cache_key(),catalog=catalog(),no_wep=without_wep()),protocol=pickle.HIGHEST_PROTOCOL)))
+    from engine_performance import throttle_tops,without_wep
+    output.write(gzip.compress(pickle.dumps(dict(key=start_cache_key(),catalog=catalog(),no_wep=without_wep(),throttle_max=throttle_tops()),protocol=pickle.HIGHEST_PROTOCOL)))
 
 
 def load_start_cache(path):
@@ -343,6 +343,8 @@ def load_start_cache(path):
     import engine_performance
     install_worker_catalog(saved['catalog'])
     engine_performance.without_wep=lambda:saved['no_wep']
+    # A catalog saved before the throttle readings were added: they are built from the flight models when first asked.
+    if 'throttle_max' in saved:engine_performance.throttle_tops=lambda:saved['throttle_max']
     return True
 
 
@@ -642,9 +644,9 @@ class Handler(BaseHTTPRequestHandler):
                     self.respond(dict(error='Loading updated calculator.',code='server_restarting'),503)
                     threading.Thread(target=self.server.shutdown,daemon=True).start()
                     return
-            from engine_performance import without_wep
+            from engine_performance import throttle_tops,without_wep
             from bomb_plane import mark_bomb_planes
-            return self.respond(dict(aircraft=mark_bomb_planes(dict(AIRCRAFT)),defaults=DEFAULTS,latest=None,no_wep=without_wep(),
+            return self.respond(dict(aircraft=mark_bomb_planes(dict(AIRCRAFT)),defaults=DEFAULTS,latest=None,no_wep=without_wep(),throttle_max=throttle_tops(),
                 result_policy=dict(storage='memory',fresh_calculations=True,automatic_saving=False),release=release_info(),
                 game_data=game_data()))
         if path.startswith('/api/loadouts/'):
@@ -844,7 +846,7 @@ def main():
         raise
     print('EM plotter: '+url,flush=True)
     # The aircraft list's no-WEP set takes ~3.5 s the first time; build it before the first page load asks.
-    threading.Thread(target=lambda:__import__('engine_performance').without_wep(),daemon=True).start()
+    threading.Thread(target=lambda:(__import__('engine_performance').without_wep(),__import__('engine_performance').throttle_tops()),daemon=True).start()
     if args.open:threading.Timer(.4,lambda:webbrowser.open(url)).start()
     try:server.serve_forever()
     except KeyboardInterrupt:pass
