@@ -15,6 +15,7 @@ import uuid
 
 import missile_engine
 import missile_launch_aircraft as launch_aircraft
+import missile_launch_support as launch_support
 
 LOCK = threading.Lock()
 MAX_PENDING = 2
@@ -72,7 +73,7 @@ def _run(key, config, cancel):
                     if 'config' in message['result']:
                         launch_aircraft.attach(message['result']['config'], config['launcher'].get('aircraft'))
                     job.update(status='complete', summary=message['result']); completed = True
-                elif message['type'] == 'error': job.update(status='failed', error=message['error'])
+                elif message['type'] == 'error': job.update(status='failed', error=launch_support.public_error(message['error']))
         process.wait()
         with LOCK:
             job = JOBS[key]
@@ -97,6 +98,8 @@ def _run(key, config, cancel):
 
 def start(request):
     request, aircraft = launch_aircraft.envelope(request)
+    from missile_service import require_modelled
+    require_modelled(request.get('missile'))
     if os.environ.get('WT_MISSILE_ENGINE', 'native') == 'python':
         import missile_envelope
         config = missile_envelope.validate(request)

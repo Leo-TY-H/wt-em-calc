@@ -13,6 +13,7 @@ from missile_names import display_name
 from missile_inputs import directory as input_directory
 import missile_engine
 import missile_launch_aircraft as launch_aircraft
+import missile_launch_support as launch_support
 
 ROOT = Path(__file__).resolve().parent
 LOCK = threading.Lock()
@@ -23,16 +24,39 @@ JOBS = {}
 
 
 @lru_cache(maxsize=1)
+def refusals():
+    """Per compiled profile: why the launch model cannot start it, or None.
+
+    A compiled profile only proves that the flight properties load; whether a
+    launch can start is the launch model's own answer (missile_launch_support).
+    """
+    inputs=input_directory(ROOT)
+    index = json.loads((inputs / 'launch-profiles/index.json').read_text())
+    return {row['path'].removesuffix('.json'):
+            launch_support.refusal(json.loads((inputs / 'launch-profiles' / row['path']).read_text()))
+            for row in index['profiles']}
+
+
+def require_modelled(missile):
+    """Refuse a missile the launch model cannot start, before any calculation."""
+    if isinstance(missile, str) and refusals().get(missile): raise ValueError(launch_support.NOT_MODELLED)
+
+
+@lru_cache(maxsize=1)
 def metadata():
     inputs=input_directory(ROOT)
     index = json.loads((inputs / 'launch-profiles/index.json').read_text())
-    entries = []
+    entries = []; unsupported = []
     for row in index['profiles']:
         key = row['path'].removesuffix('.json')
         if 'default' in key.lower().split('_'):
             continue
         profile = json.loads((inputs / 'launch-profiles' / row['path']).read_text())
         rocket = profile['properties']['rocket']; guidance = profile['properties']['guidance']
+        refusal = refusals()[key]
+        if refusal:
+            unsupported.append(dict(id=key, name=display_name(key, rocket), family=row['family'], **refusal))
+            continue
         # Presentation data comes from the same exported properties used by the
         # worker. Motor delays are measured on each motor's own controlled clock;
         # the guidance schedule is a gain ramp, not an extra blanket pause.
@@ -56,7 +80,8 @@ def metadata():
         entry['launcher_availability'] = launch_aircraft.catalog().get('availability', {}).get(entry['id'])
         if entry['id'] in kept:
             entry['data_version_used'] = kept[entry['id']]
-    return dict(missiles=entries, aircraft=launch_aircraft.catalog()['aircraft'],
+    return dict(missiles=entries, unsupported=sorted(unsupported, key=lambda item: item['id']),
+                aircraft=launch_aircraft.catalog()['aircraft'],
                 aircraft_source_commit=launch_aircraft.catalog()['source_commit'],
                 aircraft_review_commit=launch_aircraft.catalog().get('checked_commit'),
                 defaults=dict(missile='us_aim9l_sidewinder', duration=60,
@@ -94,7 +119,7 @@ def _run(key, config, cancel):
                 elif message['type']=='result':
                     launch_aircraft.attach(message['result']['scenario'], config['launcher'].get('aircraft'))
                     JOBS[key].update(status='complete', result=message['result']); completed=True
-                elif message['type']=='error': JOBS[key].update(status='failed', error=message['error'])
+                elif message['type']=='error': JOBS[key].update(status='failed', error=launch_support.public_error(message['error']))
         process.wait()
         with LOCK:
             if not cancel.is_set() and not completed and JOBS[key]['status']!='failed':
@@ -117,6 +142,7 @@ def _run(key, config, cancel):
 
 def start(config):
     if not isinstance(config,dict): raise ValueError('Expected a scenario object')
+    require_modelled(config.get('missile'))
     if config.get('missile') not in {m['id'] for m in metadata()['missiles']}: raise ValueError('Select a supported missile')
     config = launch_aircraft.trajectory(config)
     with LOCK:

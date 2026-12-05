@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026.12.05.1
+
+- **New inertial IR missiles no longer end in an error.** Game build 2.62 adds heat-seeking missiles that fly on inertial navigation and can lock after launch: MICA-IR, AIM-9X, AIM-9X Block II, AIM-2000 (IRIS-T), AIM-132 (ASRAAM), PL-10, Python 5, R-74M2 and RB 98. The launch model does not cover that guidance yet, so the simulator and the launch envelope stopped with an internal error. They are left out of the missile list until they are modelled, and a request for one answers "This missile uses guidance that is not modelled yet."
+- The list now asks the launch model itself whether it can start each missile, so any later missile it cannot start is handled the same way. Every other missile is unchanged, including the new AIM-9P-5, R-74M and RVV-MD.
+
 ## 2026.11.30.1
 
 - **The throttle slider reads like the game's HUD.** Engines with no WEP system but extra throttle travel show their own top value in the game, and the slider now stops there: 112% for the Yak-23, Yak-30D, La-15 and La-174, 109% for the Meteor F Mk 3, 108% for the He 162 A-2, Me 262 C-2b and MiG-9 (l), 106% for the Kikka, 105% for the P-59A, 104% for the Su-25T, Su-25SM3 and Su-39, 102% for the SK60B, 101% for the G.91 R/1, R/3, R/4 and the B-66B. Values between 100% and the top are spread as the game spreads them.
