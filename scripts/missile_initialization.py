@@ -16,7 +16,8 @@ from kernels import f32, sub
 from frame_session import STEP
 from geometric_optical_observation import observe
 from optical_modes import update
-from optical_prelaunch import initial, constructed_guidance, properties
+from optical_prelaunch import initial, constructed_guidance, properties, ready_phase
+from optical_prelaunch import update as update_optical_launcher
 from radar_activation import world_to_body
 from seeker_designation import SOURCE_NAMES
 from radar_activation import activate as activate_radar
@@ -140,7 +141,59 @@ def optical_reset(rocket, guidance, q):
     return p, launcher, {key: reset[key] for key in ('state', 'opaque_state')}
 
 
-def optical_ready(rocket, guidance, template, body, target, reset=None):
+def optical_launcher_ready(p, launcher, seeker_reset, template, body, target, hold_lock=False):
+    """Ready launcher updates and constructor handoff of an inertial or lock-after-launch missile.
+
+    As for radar: warm-up is complete before two supplied 48 Hz prelaunch
+    intervals, over which both actors follow their entered constant velocities
+    with constant attitude. The aircraft's designation is ideal support at the
+    first authored source; the launcher itself decides between a lock before
+    launch and a launch on its inertial point. hold_lock withholds the target
+    from the seeker before launch (a target the seeker cannot yet see), which
+    leaves a lock-after-launch launcher on its inertial point alone.
+    """
+    mask = p['seeker']['designation_mask']
+    source = next((s for s in (6, 3, 5, 2, 1, 4, 7, 8, 9, 0) if mask & (1 << s)), None)
+    target_velocity = target.get('velocity', [0., 0., 0.])
+
+    def packet(t):
+        position = [f32(a+v*t) for a,v in zip(body['position'],body['velocity'])]
+        return [*position,*body['quaternion'],*body['velocity'],0.,0.,0.,f32(t)]
+
+    def point(t):
+        return [f32(a+v*t) for a,v in zip(target['position'],target_velocity)]
+
+    def records(t):
+        if source is None: return []
+        return [dict(source=source, source_tag=0, target_id=-1, time=f32(t),
+                     origin_override=False, point_valid=True, velocity_valid=True,
+                     flag48=True, priority=True, origin=[0.,0.,0.], direction=[0.,0.,0.], point=point(t),
+                     relative_velocity=[sub(a,b) for a,b in zip(target_velocity,body['velocity'])])]
+
+    state = deepcopy(launcher)
+    state['seeker'] = deepcopy(seeker_reset)
+    state.update(phase=ready_phase(p['lock_mode']), activation_time=f32(-2*STEP))
+    for before, after in ((-2*STEP,-STEP),(-STEP,0.)):
+        result = update_optical_launcher(p, state, packet(before), packet(after),
+                                         [] if hold_lock else [dict(position=point(after), auxiliary=[0., 0., 0.], id=123)],
+                                         records=records(after))
+        state = result['state']
+    handed = constructed_guidance(state, template, lock_mode=p['lock_mode'], inertial=p['inertial'])
+    tracking = state['phase'] == 0x40
+    observations = result['observations']
+    diagnostics = dict(policy='optical_ready_handoff', tracking=tracking,
+                       observation_available=observations[-1]['accepted'] if observations else None,
+                       ready_for_launch=tracking or state['output_phase'] == 0x50,
+                       lock_after_launch=p['lock_mode'] > 0, launcher_phase=state['phase'],
+                       designation_source=SOURCE_NAMES[source] if source is not None else None,
+                       inertial_valid=bool(state['inertial']['valid']),
+                       angles_rad=deepcopy(handed['seeker']['state']['angles']),
+                       loss_reason=None if tracking else observations[-1]['loss_reason'] if observations else None,
+                       history='Warm-up complete; two prelaunch updates with constant velocity and attitude.')
+    return handed, diagnostics
+
+
+def optical_ready(rocket, guidance, template, body, target, reset=None, hold_lock=False):
     """Acquire once at the supplied pose, then use the native constructor copy.
 
     Warm-up is assumed complete. Acquisition uses mode 4, including its tighter
@@ -152,6 +205,10 @@ def optical_ready(rocket, guidance, template, body, target, reset=None):
     q = body['quaternion']
     if reset is None: p, launcher, ss = optical_reset(rocket, guidance, q)
     else: p = reset[0]; launcher, ss = deepcopy(reset[1:])
+    if hold_lock and not p['lock_mode']:
+        raise ValueError('This missile cannot be launched without a lock')
+    if p['inertial'] or p['lock_mode']:
+        return optical_launcher_ready(p, launcher, ss, template, body, target, hold_lock)
     raw = ss['opaque_state']
     mask = p['seeker']['designation_mask']
     source = next((s for s in (6, 3, 5, 2, 1, 4, 7, 8, 9, 0) if mask & (1 << s)), None)

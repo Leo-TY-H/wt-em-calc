@@ -422,11 +422,14 @@ def evaluate(missile, launcher, target, early_exit=True, reach_m=None):
     optical = frame.flight.family == 'optical'
     def targets(old, next_time):
         new = target_at(next_time)
-        if optical: return [dict(position=new['position'], auxiliary=[0., 0., 0.], id=123)]
+        if optical:
+            point = dict(position=new['position'], auxiliary=[0., 0., 0.], id=123)
+            if supported: point['velocity'] = new['velocity']
+            return [point]
         return [dict(id=123, unit=1, unit_type=1, scene=dict(old_target=target_at(old['time']), new_target=new))]
-    radar_step = (w.supported_radar_step(dict(launcher, quaternion=w.quaternion(launcher['angles'])),
-                                         immutable_properties=w.BACKEND != 'reference')
-                  if frame.flight.family == 'radar' else None)
+    supported = optical and w.optical_support(frame.flight.properties)
+    radar_step = w.supported_step(frame.flight, dict(launcher, quaternion=w.quaternion(launcher['angles'])),
+                                  immutable_properties=w.BACKEND != 'reference')
     history = w.PointHistory(lambda t: target_at(t)['position'], lambda t: target_at(t)['quaternion'])
     limits = frame.limits
     deadline = limits['launch_time'] + limits['lifetime']

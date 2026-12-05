@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026.12.05.2
+
+- **The inertial IR missiles of game build 2.62 are modelled.** MICA-IR, AIM-9X, AIM-9X Block II, AIM-2000 (IRIS-T), AIM-132 (ASRAAM), PL-10, Python 5, R-74M2 and RB 98 are back in the missile list, in the simulator and in the launch envelope. Their launcher sequence, inertial navigation, lock after launch, datalink and loft follow the game's own code. A standard launch envelope takes about as long as for the older missiles.
+- **Launch without lock.** AIM-9X Block II, PL-10 and R-74M2 can leave the rail before the seeker has locked. The simulator has a "Launch without lock" switch for them: the missile flies on inertial navigation and datalink, opens its seeker by the game's rule and locks in flight; the result says when the seeker locked. The other six lock before launch only, as in the game.
+- In the current 2.62 development data seven of the nine share one placeholder body and motor; only PL-10 and R-74M2 have their own. Their ranges will change when the game's data does.
+- **Radar missiles loft again on game build 2.62.** Build 2.62 moved the loft settings of radar missiles such as MICA-EM and AIM-120A into a new autopilot block. The model now takes the block the game's loader takes (selfHomingAutopilot, else guidanceAutopilot, else propNavGuidance), so on 2.62 these missiles loft as in the game instead of flying flat.
+- On game builds up to 2.61 every missile is unchanged.
+
 ## 2026.12.05.1
 
 - **New inertial IR missiles no longer end in an error.** Game build 2.62 adds heat-seeking missiles that fly on inertial navigation and can lock after launch: MICA-IR, AIM-9X, AIM-9X Block II, AIM-2000 (IRIS-T), AIM-132 (ASRAAM), PL-10, Python 5, R-74M2 and RB 98. The launch model does not cover that guidance yet, so the simulator and the launch envelope stopped with an internal error. They are left out of the missile list until they are modelled, and a request for one answers "This missile uses guidance that is not modelled yet."

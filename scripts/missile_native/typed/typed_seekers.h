@@ -156,6 +156,24 @@ inline OpticalGeometry optical_point_response(const Frame12& frame_in, const d3&
     return out;
 }
 
+// ------------------------------------------------- seeker_designation.point
+inline Shared designation_point(const SharedProps& p, const d4& quaternion, const d3& direction, const d3& angular_rate,
+                                const d2& previous_angles, bool gate_previous) {
+    d4 q = f32s(quaternion); d3 dir = f32s(direction);
+    double x = dir[0], y = dir[1], z = dir[2];
+    d2 angles = {atan2n(-z, x), atan2n(y, sqrt32(add(mul(z, z), mul(x, x))))};
+    double limit = p.lock_angle_max;
+    d2 tested = gate_previous ? f32s(previous_angles) : angles;
+    bool accepted = std::fabs(tested[0]) < limit && std::fabs(tested[1]) < limit;
+    for (double& a : angles) a = mn(limit, mx(-limit, a));
+    d3 rate = rotate(q, f32s(angular_rate));
+    Shared out;
+    out.angles = angles; out.direction = boresight_of(q, angles);
+    for (int i = 0; i < 3; ++i) out.angular_rate[i] = mn(10., mx(-10., rate[i]));
+    out.accepted = accepted ? 1 : 0;
+    return out;
+}
+
 // ------------------------------------------------- optical seeker modes/tracking
 struct OpticalSeekerProps {
     SharedProps shared;
@@ -186,6 +204,8 @@ struct OpticalOutputs {
     double strength = 0.; bool flag = false; int64_t count = 0; d3 auxiliary{0., 0., 0.};
 };
 struct OpticalModesResult { OpticalSeekerState state; OpticalOutputs outputs; Opaque opaque; };
+// A supplied designation: source enum, direction and angular rate in missile body coordinates.
+struct OpticalDesignation { int64_t source; d3 direction, angular_rate; };
 
 inline Shared shared_of(const OpticalSeekerState& s) { Shared x; x.angles = s.angles; x.direction = s.direction; x.angular_rate = s.angular_rate; return x; }
 
@@ -249,11 +269,13 @@ OpticalModesResult optical_tracking_update(const OpticalSeekerProps& p, const Op
     return result;
 }
 
-// optical_modes.update for the website's non-designated seeker modes.
+// optical_modes.update, modes 0..8. A designation (the launcher's selected record or
+// the inertial manager's projected point) is read in modes 1, 2 and 4..7.
 template<typename Observe>
 OpticalModesResult optical_modes_update(const OpticalSeekerProps& p, const OpticalSeekerState& state, const d4& quaternion,
         double old_time, double new_time, Observe&& observe, int64_t mode_in, const Opaque& opaque_state,
-        bool authored_rate, bool predict_before_observation, bool suppress, double los_check_timeout) {
+        bool authored_rate, bool predict_before_observation, bool suppress, double los_check_timeout,
+        const OpticalDesignation* designation = nullptr) {
     double dt = sub(new_time, old_time);
     if (!finite(dt)) bail("Finite seeker time interval required");
     int64_t mode = mode_in & 0xffffffffLL;
@@ -275,35 +297,62 @@ OpticalModesResult optical_modes_update(const OpticalSeekerProps& p, const Optic
         return finish();
     }
     if (mode > 8) return finish();
-    // No designation is supplied on the website path: designated is False.
-    if (mode == 8 || mode == 5) {
+    // seeker_designation.allowed: authored masks are stored as uint16.
+    bool designated = false;
+    if (designation && (mode == 1 || mode == 2 || mode == 4 || mode == 5 || mode == 6 || mode == 7)) {
+        int64_t mask = (mode == 5 ? p.constant_mask : p.designation_mask) & 0xffff;
+        designated = (mask & (1LL << (designation->source & 31))) != 0;
+    }
+    if (designated) {
+        if ((mode == 4 || mode == 5 || mode == 7) && p.surface_as_target)
+            bail("NotImplementedError: Designated surface-target generation is not reconstructed here");
+        if (mode == 5) {
+            if (add(los_check_timeout, out.los_check_time) < f32(new_time)) out.los_cache_valid = false;
+            out.angles = slew(p.shared, pre_slew_body(q, out.direction), out.angles, dt, true, authored_rate);
+        }
+        Shared pointed = designation_point(p.shared, q, designation->direction, designation->angular_rate, out.angles, true);
+        out.widths = {p.width_max, p.width_max};
+        out.angles = pointed.angles; out.direction = pointed.direction; out.angular_rate = pointed.angular_rate;
+        if (mode == 1 || mode == 2 || mode == 6) return finish();
+        raw[0] = 0;
+        if (pointed.accepted == 1) for (int i = 4; i < 16; ++i) raw[i] = 0;
+    }
+    if (mode == 8 || (mode == 5 && !designated)) {
         if (add(los_check_timeout, out.los_check_time) < f32(new_time)) out.los_cache_valid = false;
         OpticalModesResult tracked = optical_tracking_update(p, state, out, raw, q, old_time, new_time, observe,
             authored_rate, predict_before_observation, suppress, los_check_timeout, mode);
         tracked.opaque = raw;
         return tracked;
     }
-    if (mode != 6 && mode != 7) bail("Optical modes 1..4 are unused on the website path");
-    if (mode == 7) out.los_cache_valid = false;
-    {
+    if ((mode == 1 || mode == 2 || mode == 4) && !designated) park();
+    if (mode == 1 || mode == 2) return finish();
+    if (mode == 3 || mode == 4 || mode == 7) out.los_cache_valid = false;
+    if ((mode == 6 || mode == 7) && !designated) {
         out.angles = slew(p.shared, pre_slew_body(q, out.direction), out.angles, dt, false, false);
         Shared coast = shared_update(p.shared, q, nullptr, shared_of(out), dt, false, authored_rate, true);
         out.angles = coast.angles; out.direction = coast.direction; out.angular_rate = coast.angular_rate;
     }
     if (mode == 6) return finish();
-    if (p.scan_half_sector > p.half_fov) bail("Optical spiral-scan acquisition is not reconstructed here");
+    if (mode == 7 && p.scan_half_sector > p.half_fov) bail("Optical spiral-scan acquisition is not reconstructed here");
     OpticalObservation observed;
     bool has_observation = false;
     if (!suppress) { observed = observe(out); has_observation = true; }
     if (has_observation && observed.refresh_los_cache) { out.los_check_time = f32(new_time); out.los_cache_valid = true; }
-    if (has_observation) { out.distance = f32(observed.distance); raw = observed.opaque; }
+    // Mode 3 (the lock-after-launch preview) keeps its distance and opaque bytes.
+    if (has_observation && mode != 3) { out.distance = f32(observed.distance); raw = observed.opaque; }
     OpticalOutputs& outputs = result.outputs;
     outputs.strength = f32(observed.strength); outputs.flag = observed.flag; outputs.count = observed.count;
     outputs.auxiliary = f32s(observed.auxiliary); outputs.tracking = observed.available;
+    if (mode == 3) return finish();
+    if (mode == 5) {   // constant designation: observes without filtering
+        out.gap = observed.available ? 0. : add(out.gap, dt);
+        outputs.tracking = observed.available || out.gap < p.prolongation || suppress;
+        return finish();
+    }
     if (!observed.available) { out.gap = add(out.gap, dt); return finish(); }
     d3 measurement = f32s(observed.measurement);
     Shared shared = reseed(p.shared, q, measurement);
-    shared = shared_update(p.shared, q, &measurement, shared, dt, false, authored_rate, false);
+    shared = shared_update(p.shared, q, &measurement, shared, dt, mode == 4, authored_rate, false);
     out.angles = shared.angles; out.direction = shared.direction; out.angular_rate = shared.angular_rate;
     double inverse_distance = safe_div(1., out.distance);
     double aux[2] = {observed.auxiliary[2], observed.auxiliary[1]};

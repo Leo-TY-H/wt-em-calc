@@ -14,7 +14,7 @@ def describe(family, manager, inertial_enabled, *, guidance=None, initialization
         reason = measurements[-1].get('loss_reason') if measurements else None
     if tracking:
         state = 'observed' if available else 'coasting'
-    elif inertial_enabled and manager['inertial_valid'] and manager['mode'] in (0,4):
+    elif inertial_enabled and manager['inertial_valid'] and manager['mode'] in ((0,1,2,5) if family=='optical' else (0,4)):
         state = 'inertial'
     else:
         state = 'acquiring'

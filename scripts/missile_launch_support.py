@@ -51,6 +51,21 @@ def refusal(profile):
     return None
 
 
+def without_lock(profile):
+    """Whether the launcher may release this missile before its seeker has locked.
+
+    The launcher's own lock mode decides, as in a launch with the request's
+    launch_without_lock set; a profile the setup refuses answers False.
+    """
+    from optical_prelaunch import properties
+    if profile['family'] != 'optical':
+        return False
+    try:
+        return properties(profile['properties']['rocket'], profile['properties']['guidance'])['lock_mode'] > 0
+    except Exception:
+        return False
+
+
 def public_error(error):
     """A launch error as the page should show it.
 

@@ -483,6 +483,7 @@
 !/scripts/missile_model/optical_point_controls.py
 !/scripts/missile_model/optical_point_flight.py
 !/scripts/missile_model/optical_prelaunch.py
+!/scripts/missile_model/optical_provider_controls.py
 !/scripts/missile_model/optical_tracking.py
 !/scripts/missile_model/orientation_control.py
 !/scripts/missile_model/propulsion_control.py

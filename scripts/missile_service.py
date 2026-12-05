@@ -67,7 +67,8 @@ def metadata():
                       warm_up_s=rocket['guidance'].get('warmUpTime',0.),
                       proximity_delay_s=rocket.get('proximityFuse',{}).get('timeOut',.3) if rocket.get('hasProximityFuse',False) else None)
         fuze = rocket.get('proximityFuse',{}).get('radius') if rocket.get('hasProximityFuse',False) else None
-        entries.append(dict(id=key, name=display_name(key, rocket), family=row['family'],timing=timing,fuze_radius_m=fuze))
+        entries.append(dict(id=key, name=display_name(key, rocket), family=row['family'],timing=timing,fuze_radius_m=fuze,
+                            launch_without_lock=launch_support.without_lock(profile)))
     # Keep one base configuration for each displayed name, not mounting aliases.
     # The localization also labels AIM-4D as AIM-4G; prefer the matching G profile.
     unique = {}

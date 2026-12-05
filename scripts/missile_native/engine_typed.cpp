@@ -209,6 +209,17 @@ void load_optical_props(const V& g, OpticalProps& o) {
     V ob = field(g, "observation");
     o.observation = {num_at(ob, "cosine"), num_at(ob, "prolongation")};
     o.los_check_timeout = num_at(g, "los_check_timeout");
+    // missile_support.optical_profile_with_support: the provider manager's fields and the inertial block.
+    o.manager.provider = has(m, "rate_max");
+    if (o.manager.inertial_navigation && !o.manager.provider) bail("Inertial optical guidance without aircraft support uses the translated manager");
+    if (o.manager.provider) {
+        o.manager.rate_max = num_at(m, "rate_max"); o.manager.designation_mask = int_at(m, "designation_mask");
+        o.manager.datalink_reconnect = int_at(m, "datalink_reconnect"); o.manager.datalink_limit = int_at(m, "datalink_limit");
+        o.manager.datalink_counter = int_at(m, "datalink_counter");
+        V in = field(g, "inertial");
+        o.inertial = {num_at(in, "drift_speed"), int_at(in, "gnss"), int_at(in, "datalink"), int_at(in, "reconnect"),
+                      int_at(in, "channels_max"), int_at(in, "keep_channels_for_last")};
+    }
 }
 Axis load_axis(const V& v, bool designation) {
     Axis a;
@@ -351,8 +362,20 @@ void load_optical_seeker(const V& seeker, OpticalSeekerState& s, Opaque& opaque)
 }
 void load_optical_state(const V& g, OpticalGuidance& o) {
     expect_keys(g, 5);
-    V m = field(g, "manager"); expect_keys(m, 23);
+    V m = field(g, "manager");
     OpticalManagerState& s = o.manager;
+    // An inertial missile's manager also holds the flat inertial storage and the
+    // association byte of its launcher hand-off, and its datalink indicator once set.
+    s.inertial_storage = has(m, "inertial_velocity"); s.has_designation_indicator = has(m, "designation_indicator");
+    expect_keys(m, 23 + (s.inertial_storage ? 4 : 0) + (s.has_designation_indicator ? 1 : 0));
+    if (s.inertial_storage) {
+        s.inertial_velocity = vec_at<3>(m, "inertial_velocity"); s.inertial_source_tag = int_at(m, "inertial_source_tag");
+        Args padding = iter(field(m, "inertial_padding"));
+        if (padding.size() != 6) bail("typed loader: inertial padding");
+        for (int i = 0; i < 6; ++i) s.inertial_padding[i] = ival(padding[i]);
+        s.association_flag = flag_at(m, "association_flag");
+    }
+    if (s.has_designation_indicator) s.designation_indicator = int_at(m, "designation_indicator");
     s.transition_time = num_at(m, "transition_time"); s.scan_phase = num_at(m, "scan_phase"); s.strength = num_at(m, "strength");
     s.distance = num_at(m, "distance"); s.seeker_distance = num_at(m, "seeker_distance");
     s.mode = int_at(m, "mode"); s.count = int_at(m, "count");
@@ -456,6 +479,10 @@ Snapshot snapshot(const Session& S, int family) {
         put(s, "m.fins", m.fins); put(s, "m.orientation_auxiliary", m.orientation_auxiliary); put(s, "m.factors", m.factors);
         put(s, "m.auxiliary", m.auxiliary); put(s, "m.direction", m.direction); put(s, "m.seeker_direction", m.seeker_direction);
         put(s, "m.inertial_point", m.inertial_point); put(s, "m.inertial_offset", m.inertial_offset);
+        put(s, "m.inertial_storage", m.inertial_storage); put(s, "m.association_flag", m.association_flag);
+        put(s, "m.inertial_velocity", m.inertial_velocity); put(s, "m.inertial_source_tag", (double)m.inertial_source_tag);
+        for (int i = 0; i < 6; ++i) put(s, ("m.inertial_padding." + std::to_string(i)).c_str(), (double)m.inertial_padding[i]);
+        put(s, "m.designation_indicator", (double)m.designation_indicator);
         const OpticalSeekerState& k = S.optical.seeker;
         put(s, "s.angles", k.angles); put(s, "s.direction", k.direction); put(s, "s.angular_rate", k.angular_rate); put(s, "s.widths", k.widths);
         put(s, "s.gap", k.gap); put(s, "s.distance", k.distance); put(s, "s.los_check_time", k.los_check_time); put(s, "s.los_cache_valid", k.los_cache_valid);
@@ -586,6 +613,7 @@ struct ProfileSetup {
     int typed = 0;   // 0 not checked, 1 enabled, -1 disabled
     LaunchProps launch{};
     OpticalSeekerState optical_initial{}; Opaque optical_initial_raw{};
+    bool optical_launcher = false; OpticalLauncherProps launcher{};   // inertial or lock-after-launch launcher
     RadarLauncherProps radar_launcher{}; RadarSeekerState radar_template{};
     OpticalGuidance launched_optical{}; RadarGuidance launched_radar{};
 };
@@ -595,8 +623,8 @@ ProfileSetup& prepared_profile(const V& w, const V& source, bool& hit) {
     if (hit) return *profile_setup;
     auto c = std::make_unique<ProfileSetup>();
     c->source = source;
-    c->profile = item(source, "family").as_string() == "radar"
-        ? call(attr(w, "profile_with_support"), {source}) : source;
+    // Radar profiles and inertial optical ones gain their provider fields; other profiles are returned as they are.
+    c->profile = call(attr(w, "profile_with_support"), {source});
     V flight = call(attr(w, "FlightSession"), {c->profile});
     c->properties = attr(flight, "properties"); c->family = attr(flight, "family");
     c->rocket = item(c->properties, "rocket");
@@ -661,6 +689,24 @@ OpticalGuidance launched_optical_guidance(const OpticalGuidance& launched, const
     g.manager.seeker_point_valid = g.opaque[0] != 0;
     return g;
 }
+// optical_prelaunch.constructed_guidance and guidance_launch.initialize for the
+// launcher of an inertial or lock-after-launch missile: the hand-off mode and the
+// launcher's inertial block also depend on the sample.
+OpticalGuidance launched_optical_handoff(const OpticalGuidance& launched, const OpticalLauncherProps& L, const OpticalLauncherState& st) {
+    OpticalGuidance g = launched_optical_guidance(launched, OpticalAcquired{st.seeker, st.opaque, st.phase == 0x40});
+    OpticalManagerState& m = g.manager;
+    m.mode = L.lock_mode == 1 ? 0 : L.lock_mode != 2 ? 4 : st.phase == 0x40 ? 4 : 0;   // handoff_mode
+    if (!L.inertial) return g;
+    if (!m.inertial_storage) bail("Inertial launcher hand-off without inertial storage");
+    const InertialState& in = st.inertial;
+    m.inertial_valid = in.valid != 0; m.inertial_point = in.point; m.inertial_velocity = in.velocity; m.inertial_offset = in.offset;
+    m.inertial_source_tag = in.source_tag; m.inertial_padding = in.padding; m.association_flag = st.association_flag;
+    if (m.inertial_valid) {   // launch seed 123: the designation error draws follow the seeker tag
+        const uint64_t seed = (123 + SPREAD_STEP) & SPREAD_MASK;
+        for (int i = 0; i < 3; ++i) m.inertial_point[i] = add(m.inertial_point[i], mul(L.designation_error, signed_sample(seed + (3 - i) * SPREAD_STEP)));
+    }
+    return g;
+}
 // The whole per-sample setup on typed state: missile_worker.quaternion, construct,
 // launch_body, optical_reset/radar_reset, optical_ready/radar_ready and
 // launch_guidance. Writes the launched body and guidance into S.
@@ -675,8 +721,12 @@ TypedLaunch typed_setup(const ProfileSetup& c, const FlightProps& P, const d3& p
         auto none = [](const OpticalSeekerState&) -> OpticalObservation { bail("Optical reset observes nothing"); };
         OpticalModesResult reset = optical_modes_update(P.optical.seeker, c.optical_initial, body_q, -2 * STEP, -STEP, none, 0,
                                                         c.optical_initial_raw, true, true, false, -1.);
-        S.optical = launched_optical_guidance(c.launched_optical, optical_prelaunch_acquire(P.optical, reset.state, reset.opaque, body_q,
-                                                                                            body_position, motion.position));
+        if (c.optical_launcher)
+            S.optical = launched_optical_handoff(c.launched_optical, c.launcher, optical_launcher_ready(c.launcher, P.optical, reset.state,
+                reset.opaque, body_position, body_q, body_velocity, motion));
+        else
+            S.optical = launched_optical_guidance(c.launched_optical, optical_prelaunch_acquire(P.optical, reset.state, reset.opaque, body_q,
+                                                                                                body_position, motion.position));
     } else {
         RadarSeekerState reset = radar_reset_state(c.radar_launcher, c.radar_template, body_position, body_q, body_velocity);
         S.radar = c.launched_radar;
@@ -710,6 +760,18 @@ void enable_typed_setup(ProfileSetup& c, const LaunchSetup& ls, const FlightProp
         if (P.family == 0) {
             load_optical_seeker(field(invoke_fn("optical_prelaunch", "initial"), "seeker"), c.optical_initial, c.optical_initial_raw);
             c.launched_optical = S.optical;
+            V lp = item(ls.reset, 0);   // optical_prelaunch.properties
+            OpticalLauncherProps& L = c.launcher;
+            L.lock_mode = int_at(lp, "lock_mode"); L.inertial = flag_at(lp, "inertial");
+            c.optical_launcher = L.inertial || L.lock_mode != 0;
+            if (c.optical_launcher) {
+                L.warm_up = num_at(lp, "warm_up"); L.work_time = num_at(lp, "work_time"); L.acquisition_time = num_at(lp, "acquisition_time");
+                L.uncage = flag_at(lp, "uncage"); L.inertial_mandatory = flag_at(lp, "inertial_mandatory");
+                L.lock_timeout = num_at(lp, "lock_timeout"); L.lock_distance = num_at(lp, "lock_distance"); L.speed_up = num_at(lp, "speed_up");
+                L.prediction_coefficient = num_at(lp, "prediction_coefficient"); L.inertial_drift_speed = num_at(lp, "inertial_drift_speed");
+                L.inertial_no_drift = flag_at(lp, "inertial_no_drift");
+                L.designation_error = num_at(c.launch_properties, "designation_error");
+            }
         } else {
             load_radar_launcher(item(ls.reset, 0), c.radar_launcher);
             load_radar_seeker(field(item(c.release, "constructed_guidance"), "seeker"), c.radar_template);
@@ -1094,7 +1156,8 @@ TrackingStatus describe_step(int family, const Session& S, bool inertial_enabled
         if (const char* name = loss_name(log.last)) { t.has_reason = true; t.reason = name; }
     }
     if (t.tracking) t.state = t.available == 1 ? "observed" : "coasting";
-    else if (inertial_enabled && inertial_valid && (mode == 0 || mode == 4)) t.state = "inertial";
+    else if (inertial_enabled && inertial_valid && (family == 0 ? mode == 0 || mode == 1 || mode == 2 || mode == 5 : mode == 0 || mode == 4))
+        t.state = "inertial";
     else t.state = "acquiring";
     return t;
 }

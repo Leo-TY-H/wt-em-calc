@@ -41,7 +41,7 @@ from guidance_launch import properties as launch_properties, initialize as launc
 from interaction_session import InteractionSession, PointHistory
 from kernels import f32, add
 from missile_initialization import optical_ready, radar_ready
-from missile_support import profile_with_support, supported_radar_step
+from missile_support import profile_with_support, supported_radar_step, supported_step, optical_support
 from missile_tracking import describe as describe_tracking
 import missile_telemetry
 from missile_inputs import directory as input_directory
@@ -185,6 +185,11 @@ def validate(request):
     early_exit = request.get('early_exit', True)
     if not isinstance(early_exit, bool): raise ValueError('Early-exit setting must be boolean')
     clean['early_exit'] = early_exit
+    hold_lock = request.get('launch_without_lock', False)
+    if not isinstance(hold_lock, bool): raise ValueError('Launch-without-lock setting must be boolean')
+    if hold_lock:
+        if profiles[asset]['family'] != 'optical': raise ValueError('Launch without lock applies to infrared missiles')
+        clean['launch_without_lock'] = True
     if math.dist(clean[launch_key]['position'], clean['target']['position']) < 10:
         raise ValueError('Initial launcher/target separation must be at least 10 m')
     escape = request.get('escape')
@@ -196,8 +201,8 @@ def validate(request):
     return clean
 
 
-def initial_frame(profile, launch, target=None, *, launcher_aircraft=False):
-    if target is not None and profile['family']=='radar':
+def initial_frame(profile, launch, target=None, *, launcher_aircraft=False, hold_lock=False):
+    if target is not None and profile['family'] in ('radar', 'optical'):
         profile = profile_with_support(profile)
     flight = FlightSession(profile)
     p = flight.properties
@@ -208,7 +213,7 @@ def initial_frame(profile, launch, target=None, *, launcher_aircraft=False):
     template = args['constructed_guidance']
     initialization = dict(policy='cold_acquisition', tracking=False)
     if target is not None and flight.family == 'optical':
-        template, initialization = optical_ready(p['rocket'], p['guidance'], template, body, target)
+        template, initialization = optical_ready(p['rocket'], p['guidance'], template, body, target, hold_lock=hold_lock)
     elif target is not None and flight.family == 'radar':
         target_body = dict(target, quaternion=quaternion(target['angles']))
         template, initialization = radar_ready(profile['asset'], p['guidance'], template, body, target_body)
@@ -274,7 +279,8 @@ def simulation_setup(config):
     profile = json.loads((input_directory() / 'launch-profiles' / (config['missile']+'.json')).read_text())
     launcher_aircraft = 'launcher' in config
     launch = config['launcher' if launcher_aircraft else 'launch']
-    frame = initial_frame(profile, launch, config['target'], launcher_aircraft=launcher_aircraft)
+    frame = initial_frame(profile, launch, config['target'], launcher_aircraft=launcher_aircraft,
+                          hold_lock=config.get('launch_without_lock', False))
     session = InteractionSession.from_frame(frame, clock=0., origin=frame.website_release['position'],
                                             enabled=True, guidance_flag=False)
     escape = config.get('escape')
@@ -289,7 +295,8 @@ def simulation_setup(config):
                 burn_end=_burn_end(frame.flight.properties['guidance']['motors']),
                 deadline=limits['launch_time'] + limits['lifetime'],
                 reach_radius=float(session.props.get('radius', 0.) or 0.) + 30.,
-                inertial_enabled=bool(frame.flight.properties['rocket']['guidance'].get('inertialNavigation',False)))
+                inertial_enabled=bool(frame.flight.properties['rocket']['guidance'].get('inertialNavigation',False)),
+                aircraft_support=frame.flight.family == 'radar' or optical_support(frame.flight.properties))
 
 
 def simulate(request, progress=lambda _: None, cancelled=lambda: False):
@@ -303,11 +310,15 @@ def simulate(request, progress=lambda _: None, cancelled=lambda: False):
     def target(t): return target_point(target_motion, t)
     def targets(old, next_time):
         new = target(next_time)
-        if frame.flight.family == 'optical': return [dict(position=new['position'], auxiliary=[0.,0.,0.], id=123)]
+        if frame.flight.family == 'optical':
+            point = dict(position=new['position'], auxiliary=[0.,0.,0.], id=123)
+            # The ideal aircraft support of an inertial missile also reads the target's velocity.
+            if supported: point['velocity'] = new['velocity']
+            return [point]
         return [dict(id=123, unit=1, unit_type=1, scene=dict(old_target=target(old['time']), new_target=new))]
-    radar_step = (supported_radar_step(dict(launch, quaternion=quaternion(launch['angles'])),
-                                     immutable_properties=BACKEND != 'reference')
-                  if frame.flight.family=='radar' else None)
+    supported = frame.flight.family == 'optical' and setup['aircraft_support']
+    radar_step = supported_step(frame.flight, dict(launch, quaternion=quaternion(launch['angles'])),
+                                immutable_properties=BACKEND != 'reference')
     history = PointHistory(lambda t: target(t)['position'], lambda t: target(t)['quaternion'])
     rows = []; transitions = []; traveled_distance = 0.
     inertial_enabled = setup['inertial_enabled']
@@ -389,6 +400,7 @@ def simulation_document(config, setup, rows, transitions, seeker_transitions, be
     """The simulator's result: trajectory, transitions and model description."""
     profile, frame, escape = setup['profile'], setup['frame'], setup['escape']
     launcher_aircraft, initialization = setup['launcher_aircraft'], setup['initialization']
+    supported = setup['aircraft_support']
     return dict(scenario=config, release=frame.website_release, trajectory=rows, tracking_transitions=transitions,
                 seeker_transitions=seeker_transitions,
                 closest_approach=best, outcome=outcome, elapsed_s=rows[-1]['time_s'],
@@ -397,7 +409,7 @@ def simulation_document(config, setup, rows, transitions, seeker_transitions, be
                            step_s=STEP, launch_state=frame.website_release['input_state'], seeker_initialization=initialization['policy'],
                            time_origin='release', units=dict(position='m', velocity='m/s', angles='degrees', time='s'),
                            initialization=initialization,
-                           radar_support='ideal_recovered_provider' if frame.flight.family=='radar' else None,
+                           radar_support='ideal_recovered_provider' if supported else None,
                            component_provenance='2.59.0.34 core and 2.59.0.38 shared arithmetic, with scoped 2.59.0.87 projectile-loader corrections; whole-build equivalence unproven',
                            target_motion='constant_velocity' if escape is None else dict(escape, kind='level_break_away'),
                            geometry='point_target',
@@ -414,6 +426,8 @@ def simulation_document(config, setup, rows, transitions, seeker_transitions, be
                                         ('Launcher mount is coincident and aligned with the aircraft; aircraft-specific hardpoint offsets, ejector impulses and angular rates are not supplied.'
                                          if launcher_aircraft else 'Legacy launch inputs are the missile state after release; release speed/spread is not applied again.'),
                                         ('Optical launch assumes a ready seeker at its first acquisition observation; prior tracking history is unspecified.'
+                                         if frame.flight.family=='optical' and not supported else
+                                         'The launching aircraft follows the launch position and velocity with constant attitude and tracks the target ideally; the missile receives that track where its own guidance reads it.'
                                          if frame.flight.family=='optical' else
                                          'Radar support follows the launch position and velocity with constant attitude; aircraft sensor hardware is idealized.'),
                                         'Point proximity events do not model aircraft damage or physical mesh impact.',

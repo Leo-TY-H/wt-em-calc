@@ -14,13 +14,15 @@ from optical_manager_controls import update as controls_update
 
 
 def update(p,state,old,new,elapsed,clocks,targets,*,suppress=False,context_value=0.,height_query=None,
-           observation_step=observe,matrix_velocity_frame=True):
+           observation_step=observe,matrix_velocity_frame=True,manager_step=None):
     """Propagate all guidance histories without native child-result feedback.
 
     p adds seeker, observation, los_check_timeout to manager/controller props.
     state adds seeker={state,opaque_state} to manager/controller histories.
     The primary manager selects reset, coast, acquisition or tracking modes.
-    Designation/provider and spiral-scan paths remain outside this composition.
+    Spiral-scan paths remain outside this composition. An optional manager_step
+    replaces the primary manager (optical_provider_controls supplies the
+    aircraft-provider one); its seeker requests may then carry a designation.
     Global authored-rate and pre-observation prediction switches are enabled.
     """
     ss=deepcopy(state['seeker']);observations=[];child=None
@@ -44,15 +46,23 @@ def update(p,state,old,new,elapsed,clocks,targets,*,suppress=False,context_value
                 auxiliary=measured['auxiliary'],opaque_state=changed,
                 refresh_los_cache=not temporary['los_cache_valid'] and measured['state']['los_cache_valid'])
         result=seeker_update(p['seeker'],ss['state'],q,old_time,new_time,observation,
-            mode=args['mode'],opaque_state=raw,authored_rate=True,predict_before_observation=True,
+            mode=args['mode'],opaque_state=raw,designation=args.get('designation'),
+            authored_rate=True,predict_before_observation=True,
             suppress=args['suppress'],los_check_timeout=p['los_check_timeout'])
         ss={k:result[k] for k in ('state','opaque_state')}
         child=dict(result['outputs'],scan_phase=args['scan_phase'],
             direction=ss['state']['direction'][:],distance=ss['state']['distance'],
             point_valid=bool(ss['opaque_state'][0]))
+        # The provider manager also reads the seeker's stored angular rate.
+        if 'designation' in args:child['state_angular_rate']=ss['state']['angular_rate'][:]
         return deepcopy(child)
-    result=controls_update(p,state,old,new,elapsed,clocks,seeker,
-        suppress=suppress,context_value=context_value,height_query=height_query,matrix_velocity_frame=matrix_velocity_frame)
+    if manager_step is None:
+        result=controls_update(p,state,old,new,elapsed,clocks,seeker,
+            suppress=suppress,context_value=context_value,height_query=height_query,matrix_velocity_frame=matrix_velocity_frame)
+    else:
+        result=controls_update(p,state,old,new,elapsed,clocks,seeker,
+            suppress=suppress,context_value=context_value,height_query=height_query,matrix_velocity_frame=matrix_velocity_frame,
+            manager_step=manager_step)
     result['state']['seeker']=ss
     result['seeker_output']=child
     result['observations']=observations

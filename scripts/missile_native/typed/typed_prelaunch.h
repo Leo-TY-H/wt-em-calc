@@ -2,8 +2,10 @@
 // after its cached radar_reset (radar_activation.activate, two
 // radar_prelaunch.update steps with launcher_designation.select and
 // launcher_inertial.update, radar_designation.reseed) and
-// radar_handoff.constructed_guidance. Each function mirrors its
-// scripts/missile_model source; anything outside the website path bails.
+// radar_handoff.constructed_guidance; and of the optical launcher of an inertial
+// or lock-after-launch missile (missile_initialization.optical_launcher_ready).
+// Each function mirrors its scripts/missile_model source; anything outside the
+// website path bails.
 #pragma once
 #include "typed_flight.h"
 #include <cfloat>
@@ -280,6 +282,149 @@ inline void radar_handoff(RadarGuidance& g, const RadarSeekerState& template_see
     if (in.source_tag < 0 || in.source_tag > 255) bail("ValueError: Unsigned byte required");
     m.inertial_source_tag = in.source_tag;
     for (int i = 0; i < 6; ++i) { if (in.padding[i] < 0 || in.padding[i] > 255) bail("ValueError: Unsigned byte required"); m.inertial_padding[i] = in.padding[i]; }
+}
+
+// ------------------------------------------------------ website optical launcher
+// missile_initialization.optical_launcher_ready: the launcher of an inertial or
+// lock-after-launch optical missile (optical_prelaunch.update, prediction_shift)
+// over two ready intervals, with the launcher's measurement callback
+// (geometric_optical_observation.observe against the constant-velocity target).
+struct OpticalLauncherProps {   // optical_prelaunch.properties; designation_error from guidance_launch.properties
+    double warm_up = 0., work_time = 0., acquisition_time = 0.; bool uncage = false; int64_t lock_mode = 0;
+    bool inertial = false, inertial_mandatory = false;
+    double lock_timeout = 0., lock_distance = 0., speed_up = 0., prediction_coefficient = 0., inertial_drift_speed = 0.;
+    bool inertial_no_drift = false;
+    double designation_error = 0.;
+};
+struct OpticalLauncherState {   // optical_prelaunch.initial
+    int64_t phase = 0; double activation_time = -(double)FLT_MAX; int64_t output_phase = -1;
+    OpticalSeekerState seeker{}; Opaque opaque{}; double strength = 0.; bool association_flag = false;
+    InertialState inertial{};
+};
+// optical_prelaunch.prediction_shift
+struct PredictionShift { d3 offset; bool early_return = false; };
+inline PredictionShift prediction_shift(const OpticalLauncherProps& p, const Packet& old, const LauncherDesignation& d, bool inertial_valid) {
+    double x = f32(old[3]), y = f32(old[4]), z = f32(old[5]), w = f32(old[6]);
+    double fz = sub(mul(x, z), mul(w, y)); fz = add(fz, fz);
+    double fy = add(mul(z, w), mul(y, x)); fy = add(fy, fy);
+    double fx = add(mul(w, w), mul(x, x)); fx = add(add(fx, fx), -1.);
+    double length = sqrt32(add(add(mul(fz, fz), mul(fy, fy)), mul(fx, fx)));
+    double inverse = length > f32(4e-19) ? div(1., length) : 0.;
+    double factor = mul(mul(.5, p.speed_up), inverse);
+    double timeout = p.lock_timeout;
+    d3 shift = {mul(add(mul(factor, fx), old[7]), timeout), mul(add(mul(fy, factor), old[8]), timeout), mul(add(mul(fz, factor), old[9]), timeout)};
+    PredictionShift result{shift, false};
+    if (!(p.inertial && inertial_valid)) return result;
+    double closure = add(d.range_valid ? -d.radial_velocity : d.closure_valid ? d.closure : 0., p.speed_up);
+    double drift = p.inertial_no_drift ? 0. : mul(p.inertial_drift_speed, f32(.18260720372200012));
+    double coefficient = p.prediction_coefficient;
+    double denominator = add(mul(closure, coefficient), drift);
+    double travel = mul(safe_div(mul(coefficient, d.range), denominator), closure);
+    double cutoff = sub(d.range, p.lock_distance);
+    if (travel < cutoff) { result.early_return = true; return result; }
+    double candidate = add(d.range, mul(closure, -3.));
+    candidate = candidate < travel ? candidate : travel;   // minss keeps its second operand unless the first is strictly smaller
+    double dx = d.direction[0], dy = d.direction[1], dz = d.direction[2];
+    double cz = mul(dz, candidate), cy = mul(dy, candidate), cx = mul(candidate, dx);
+    double ahead = add(add(mul(cz, dz), mul(cy, dy)), mul(cx, dx));
+    double current = add(add(mul(dz, shift[2]), mul(dy, shift[1])), mul(dx, shift[0]));
+    if (ahead > current) result.offset = {cx, cy, cz};
+    return result;
+}
+// optical_prelaunch.update for one interval (available, no suppression).
+inline void optical_launcher_step(const OpticalLauncherProps& L, const OpticalProps& P, OpticalLauncherState& out, const Packet& old,
+        const Packet& nw, const Record* record, const d3& target_position) {
+    int64_t phase = out.phase;
+    if (phase != 0 && phase != 0x20 && phase != 0x30 && phase != 0x31 && phase != 0x40 && phase != 0x50) bail("ValueError: Unsupported launcher phase");
+    for (double a : old) if (!finite(a)) bail("ValueError: Finite 14-float body records required");
+    for (double a : nw) if (!finite(a)) bail("ValueError: Finite 14-float body records required");
+    double old_time = f32(old[13]), new_time = f32(nw[13]);
+    if (new_time < old_time) bail("ValueError: Launcher time must not run backwards");
+    int64_t mask = P.seeker.designation_mask;
+    LauncherDesignation d = launcher_select(body_frame(nw), record, mask, mask);
+    out.association_flag = false;
+    if (d.target_id != -1) bail("NotImplementedError: Associated-unit eligibility service required");
+    d4 q = {f32(nw[3]), f32(nw[4]), f32(nw[5]), f32(nw[6])};
+    OpticalDesignation designation{d.source, world_to_body(q, d.direction), world_to_body(q, d.angular_rate)};
+    if (L.inertial) {
+        // The call at 143eb994a passes the seeker direction for both vector arguments.
+        d3 direction = out.seeker.direction;
+        out.inertial = launcher_inertial_update(out.inertial, {nw[0], nw[1], nw[2]}, {nw[7], nw[8], nw[9]}, direction, direction,
+            phase == 0x40 && L.uncage, false, 0., 0., (((mask >> (d.source & 31)) & 1) != 0) && d.range_valid, d.point, d.velocity, d.source_tag);
+    }
+    double age = sub(new_time, out.activation_time);
+    if (phase == 0x20 && age > L.warm_up) { phase = L.lock_mode == 2 ? 0x31 : L.lock_mode == 1 ? 0x50 : 0x30; out.activation_time = new_time; }
+    else if (phase == 0x30 && age > L.acquisition_time) phase = 0;
+    else if (phase == 0x31 && age > L.acquisition_time) phase = 0x50;
+    else if (phase > 0x31 && age > L.work_time) phase = 0;
+    else if (phase > 0 && L.lock_mode == 1 && L.inertial && L.inertial_mandatory && !out.inertial.valid) phase = 0;
+    out.phase = phase;
+    auto seek = [&](int64_t mode, const d3& position, bool keep_strength) {
+        const Opaque raw = out.opaque;
+        bool collect = mode == 5 || mode == 8;
+        auto observation = [&](const OpticalSeekerState& temporary) {
+            return geometric_optical_observe(P.observation, temporary, raw, q, position, target_position, {0., 0., 0.}, collect);
+        };
+        OpticalModesResult child = optical_modes_update(P.seeker, out.seeker, q, old_time, new_time, observation, mode, raw, true, true, false,
+                                                        P.los_check_timeout, &designation);
+        out.seeker = child.state; out.opaque = child.opaque;
+        if (keep_strength) out.strength = child.outputs.strength;
+        return child.outputs.tracking;
+    };
+    d3 here = {f32(nw[0]), f32(nw[1]), f32(nw[2])};
+    bool preview = phase == 0x50;
+    if (phase == 0x31) {
+        if (seek(4, here, true)) phase = out.phase = 0x40;
+        else preview = true;
+    }
+    if (preview) {
+        PredictionShift predicted = prediction_shift(L, old, d, out.inertial.valid != 0);
+        if (predicted.early_return) { out.strength = 0.; out.output_phase = phase; return; }
+        seek(3, {add(predicted.offset[0], here[0]), add(predicted.offset[1], here[1]), add(predicted.offset[2], here[2])}, true);
+        seek(2, here, false);
+    } else {
+        int64_t mode = phase == 0x30 ? 4 : phase == 0x40 ? (4 | (int64_t)L.uncage) : 0;
+        bool tracking = seek(mode, here, true);
+        if (phase == 0x30 && tracking) phase = 0x40;
+        else if (phase == 0x40 && !tracking) phase = L.lock_mode == 2 ? 0x31 : 0x30;
+        out.phase = phase;
+    }
+    if (phase == 0x31) out.output_phase = L.inertial && L.inertial_mandatory && !out.inertial.valid ? 0x30 : 0x50;
+    else out.output_phase = phase;
+}
+// optical_launcher_ready from the cached seeker reset to the launcher state that
+// optical_prelaunch.constructed_guidance hands to the flight manager.
+inline OpticalLauncherState optical_launcher_ready(const OpticalLauncherProps& L, const OpticalProps& P, const OpticalSeekerState& reset,
+        const Opaque& reset_raw, const d3& body_position, const d4& body_q, const d3& body_velocity, const TargetMotion& target) {
+    const double step = STEP;
+    int source = -1;
+    for (int s : {6, 3, 5, 2, 1, 4, 7, 8, 9, 0}) if (P.seeker.designation_mask & (1LL << s)) { source = s; break; }
+    auto point = [&](double t) {
+        return d3{f32(target.position[0] + target.velocity[0] * t), f32(target.position[1] + target.velocity[1] * t),
+                  f32(target.position[2] + target.velocity[2] * t)};
+    };
+    OpticalLauncherState st;
+    st.seeker = reset; st.opaque = reset_raw;
+    st.phase = L.lock_mode == 2 ? 0x31 : L.lock_mode == 1 ? 0x50 : 0x30; st.activation_time = f32(-2 * step);
+    const double intervals[2][2] = {{-2 * step, -step}, {-step, 0.}};
+    for (const auto& iv : intervals) {
+        d3 target_point = point(iv[1]);
+        Record r{};
+        if (source >= 0) {
+            r.source = source; r.source_tag = 0; r.target_id = -1; r.time = f32(iv[1]);
+            r.origin_override = 0; r.point_valid = 1; r.velocity_valid = 1; r.flag48 = 1; r.priority = 1;
+            r.origin = {0., 0., 0.}; r.direction = {0., 0., 0.}; r.point = target_point;
+            for (int i = 0; i < 3; ++i) r.relative_velocity[i] = sub(target.velocity[i], body_velocity[i]);
+        }
+        optical_launcher_step(L, P, st, launcher_packet(body_position, body_q, body_velocity, iv[0]),
+                              launcher_packet(body_position, body_q, body_velocity, iv[1]), source >= 0 ? &r : nullptr, target_point);
+    }
+    return st;
+}
+// guidance_launch.signed_sample
+inline double signed_sample(uint64_t seed) {
+    double value = float_bits((spread_mix(seed & SPREAD_MASK) >> 9) | 0x3f800000ull);
+    return add(add(value, value), -3.);
 }
 
 }  // namespace typed

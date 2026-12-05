@@ -102,6 +102,7 @@ inline void validate_flight_numbers(const Session& S, int family) {
         for (double x : {m.transition_time, m.scan_phase, m.strength, m.distance, m.seeker_distance}) c(x);
         c(m.fins); c(m.orientation_auxiliary); c(m.factors); c(m.auxiliary);
         c(m.direction); c(m.seeker_direction); c(m.inertial_point); c(m.inertial_offset);
+        c(m.inertial_velocity);
         const OpticalSeekerState& s = S.optical.seeker;
         c(s.angles); c(s.direction); c(s.angular_rate); c(s.widths);
         for (double x : {s.gap, s.distance, s.los_check_time}) c(x);
@@ -144,8 +145,14 @@ inline void flight_update(const FlightProps& P, Session& S, const TargetPoint& n
     double elapsed = fsub(out.target_time, 0.0f);   // state carries no launch_time
     double context_value = S.body.surface_depth;
     if (P.family == 0) {
-        OpticalTarget target{new_target.position, {0., 0., 0.}};
-        optical_guidance_update(P.optical, S.optical, old, pre_cap, elapsed, S.body.clocks, target, context_value, P.matrix_velocity_frame);
+        if (P.optical.manager.provider) {
+            RadarTarget target{123, new_target.position, new_target.velocity, new_target.quaternion};
+            optical_provider_guidance_update(P.optical, S.optical, old, pre_cap, elapsed, S.body.clocks, target, launch, context_value,
+                                             P.matrix_velocity_frame);
+        } else {
+            OpticalTarget target{new_target.position, {0., 0., 0.}};
+            optical_guidance_update(P.optical, S.optical, old, pre_cap, elapsed, S.body.clocks, target, context_value, P.matrix_velocity_frame);
+        }
         const OpticalManagerState& m = S.optical.manager;
         S.controls = {m.fins[0], m.fins[1], m.orientation_auxiliary[0], m.orientation_auxiliary[1], m.factors[0], m.factors[1], m.factors[2], m.factors[3]};
     } else {
@@ -164,6 +171,7 @@ inline void flight_step(const FlightProps& P, Session& S, const TargetPoint& old
     dt = f32(dt);
     if (!finite(dt) || !(f32(1e-5) <= dt && dt <= 1.)) bail("ValueError: Step must lie between 1e-5 and 1 second");
     finite_or_bail(new_target.position);   // finite(targets)
+    if (P.family == 0 && P.optical.manager.provider) finite_or_bail(new_target.velocity);
     if (P.family == 1) {
         finite_or_bail(new_target.velocity); finite_or_bail(new_target.quaternion);
         finite_or_bail(old_target.position); finite_or_bail(old_target.velocity); finite_or_bail(old_target.quaternion);

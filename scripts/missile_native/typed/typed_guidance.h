@@ -107,6 +107,9 @@ struct OpticalManagerProps {
     double lock_timeout; bool inertial_navigation; double lock_distance, lock_cone_threshold;
     bool reacquire; double leading_gain; d2 leading_times; double scan_half_sector, half_fov;
     bool auxiliary_flag, designation_notification;
+    // Provider manager fields of an inertial missile (missile_support.optical_profile_with_support).
+    bool provider = false; double rate_max = 0.;
+    int64_t designation_mask = 0, datalink_reconnect = 0, datalink_limit = 0, datalink_counter = 0;
 };
 struct OpticalManagerState {
     double transition_time, scan_phase, strength, distance, seeker_distance;
@@ -114,10 +117,16 @@ struct OpticalManagerState {
     bool active, auxiliary_flag, engaged, tracking, point_valid, seeker_point_valid, inertial_valid;
     int64_t seeker_flag;
     d2 fins, orientation_auxiliary; d4 factors; d3 auxiliary, direction, seeker_direction, inertial_point, inertial_offset;
+    // Flat inertial storage of an inertial missile (radar_handoff.manager_inertial) and its datalink indicator.
+    bool inertial_storage = false, association_flag = false;
+    d3 inertial_velocity{}; int64_t inertial_source_tag = 0; std::array<int64_t,6> inertial_padding{};
+    bool has_designation_indicator = false; int64_t designation_indicator = 0;
 };
+struct InertialProps { double drift_speed; int64_t gnss, datalink, reconnect, channels_max, keep_channels_for_last; };
 struct OpticalProps {
     OpticalManagerProps manager; ControlProps controls; OpticalSeekerProps seeker; OpticalObservationProps observation;
     double los_check_timeout;
+    InertialProps inertial{};
 };
 struct OpticalGuidance { OpticalManagerState manager; Controllers controllers; OpticalSeekerState seeker; Opaque opaque; };
 struct OpticalTarget { d3 position; d3 auxiliary; };
@@ -143,6 +152,7 @@ inline void optical_guidance_update(const OpticalProps& P, OpticalGuidance& g, c
         const float* clocks, const OpticalTarget& target, double context_value, bool matrix_velocity_frame) {
     const OpticalManagerProps& p = P.manager;
     if (p.designation_notification) bail("Designation notification remains separate");
+    if (p.inertial_navigation) bail("Inertial optical guidance requires the aircraft provider manager");
     OpticalManagerState s = g.manager;
     double elapsed = f32(elapsed_in);
     Packet old = f32s(old_in), nw = f32s(new_in);
@@ -209,7 +219,6 @@ inline void optical_guidance_update(const OpticalProps& P, OpticalGuidance& g, c
 }
 
 // ------------------------------------------------------------ flight_inertial
-struct InertialProps { double drift_speed; int64_t gnss, datalink, reconnect, channels_max, keep_channels_for_last; };
 struct InertialState { int64_t valid; d3 point, velocity, offset; int64_t source_tag; std::array<int64_t,6> padding; };
 struct Record {
     int64_t source, source_tag, target_id; double time;
@@ -504,7 +513,8 @@ inline void navigation(const d3& direction, const d3& rate, const d3& velocity_i
     }
     nav = velocity; tgo = safe_div(distance, closure); range_squared = mul(distance, distance);
 }
-inline int64_t designation_indicator(const RadarManagerProps& p, int64_t source_tag, const std::vector<Record>& records) {
+template<typename ManagerProps>
+int64_t designation_indicator(const ManagerProps& p, int64_t source_tag, const std::vector<Record>& records) {
     const int64_t channel_counts[2] = {0, 0};
     if (p.datalink_counter < 0 || p.datalink_counter > 1) bail("IndexError: datalink counter");
     if (channel_counts[p.datalink_counter] >= p.datalink_limit) return 0;
@@ -514,6 +524,127 @@ inline int64_t designation_indicator(const RadarManagerProps& p, int64_t source_
         if ((p.designation_mask & (1LL << source)) && eligible && (record.point_valid & 255) != 0) return 8;
     }
     return 0;
+}
+
+// supported_optical_step guidance -> optical_provider_controls.update -> optical_point_controls.update
+// -> optical_manager_controls.update -> optical_manager.update with the ideal aircraft provider:
+// the projected inertial point is the seeker's 'ins' designation, the flight inertial
+// estimate advances after the seeker, and guidance follows it between locks.
+inline InertialState manager_inertial(const OpticalManagerState& s) {
+    return {s.inertial_valid ? 1 : 0, s.inertial_point, s.inertial_velocity, s.inertial_offset, s.inertial_source_tag, s.inertial_padding};
+}
+inline void optical_provider_guidance_update(const OpticalProps& P, OpticalGuidance& g, const Packet& old_in, const Packet& new_in,
+        double elapsed_in, const float* clocks, const RadarTarget& target, const LaunchState& launch, double context_value,
+        bool matrix_velocity_frame) {
+    const OpticalManagerProps& p = P.manager;
+    if (!p.provider || !g.manager.inertial_storage) bail("Optical provider manager requires its expanded properties and inertial storage");
+    static thread_local IdealContext context;   // rebuilt every step; kept only to reuse the record storage
+    ideal_context(launch, target, new_in[13], p.designation_mask, context);
+    const std::vector<Record>& records = context.records;
+    OpticalManagerState s = g.manager;
+    double elapsed = f32(elapsed_in);
+    Packet old = f32s(old_in), nw = f32s(new_in);
+    double dt = sub(nw[13], old[13]);
+    bool tracking = false;
+    const bool available = true;   // ideal provider
+    // flight_inertial.update through optical_provider_controls.estimate; the state keeps its result.
+    auto estimate = [&](bool use_seeker, const d3& direction, const d3& stored_rate, d2& angles, d3& rate) {
+        d3 position = f32s(context.provider.position), velocity = f32s(context.provider.velocity);
+        InertialView view{&records, position, velocity};
+        InertialResult estimated = inertial_update(P.inertial, manager_inertial(s), view, p3(nw, 0), p4(nw, 3), p3(nw, 7), use_seeker,
+            direction, stored_rate, 0, 0., 0., 0, 0, p.designation_mask, nw[13], dt, angles, rate, context.lag_limit);
+        s.inertial_valid = estimated.state.valid != 0; s.inertial_point = estimated.state.point;
+        s.inertial_velocity = estimated.state.velocity; s.inertial_offset = estimated.state.offset;
+        s.inertial_source_tag = estimated.state.source_tag; s.inertial_padding = estimated.state.padding;
+        angles = estimated.angles; rate = estimated.rate;
+    };
+    if (!s.active) {
+        if (available && p.inertial_navigation && s.inertial_valid) {
+            d2 angles{0., 0.}; d3 rate{0., 0., 0.};
+            estimate(false, s.seeker_direction, g.seeker.angular_rate, angles, rate);
+            if (p.leading_gain > 0. && elapsed < add(p.leading_times[0], p.leading_times[1]))
+                angles = leading_angles(angles, rate, p4(nw, 3), p.leading_gain);
+            OrientationResult orientation = orientation_service(P.controls, g.controllers.orientation, elapsed, 0., p4(nw, 3), p3(nw, 10),
+                                                                angles, f32(context_value), dt);
+            s.orientation_auxiliary = orientation.auxiliary;
+        }
+        s.strength = 0.; s.fins = {0., 0.}; s.count = 0; s.auxiliary_flag = false;
+    } else {
+        int64_t mode = s.mode;
+        if ((mode & 0xffffffffLL) < 2) {
+            bool begin = elapsed > p.lock_timeout;
+            if (p.inertial_navigation && s.inertial_valid) {
+                d3 d; for (int i = 0; i < 3; ++i) d[i] = sub(add(s.inertial_offset[i], s.inertial_point[i]), nw[i]);
+                double distance = add(add(mul(d[2], d[2]), mul(d[1], d[1])), mul(d[0], d[0]));
+                d3 terms; for (int i = 0; i < 3; ++i) terms[i] = mul(d[i], s.seeker_direction[i]);
+                double projection = add(terms[2], add(terms[1], terms[0]));
+                begin = begin && mul(std::fabs(projection), projection) > mul(p.lock_cone_threshold, distance) && distance < mul(p.lock_distance, p.lock_distance);
+            }
+            if (begin) { s.mode = 3; s.transition_time = nw[13]; }
+        } else if (mode == 5 && sub(nw[13], (double)py_trunc(nw[13])) < sub(old[13], (double)py_trunc(old[13]))) {
+            s.mode = 3; s.transition_time = nw[13];
+        }
+        bool inertial = available && p.inertial_navigation && s.inertial_valid;
+        mode = s.mode;
+        static const int64_t seeker_modes[6] = {6, 6, 6, 7, 8, 6};
+        int64_t seeker_mode = 0 <= mode && mode <= 5 ? seeker_modes[mode] : 0;
+        double range_squared = 0., time_to_hit = 0., closure = 0.;
+        OpticalDesignation designation{};
+        if (inertial) {
+            // The missile is its own provider here: a monostatic projection.
+            Projection projected = project(manager_inertial(s), p3(nw, 0), p3(nw, 7), p3(nw, 0), p3(nw, 7), p.rate_max);
+            designation.source = projected.valid ? 4 : 255;
+            designation.direction = body_direction(p4(nw, 3), projected.direction);
+            designation.angular_rate = body_direction(p4(nw, 3), projected.angular_rate);
+            range_squared = mul(projected.range, projected.range); closure = projected.closure;
+            time_to_hit = safe_div(projected.range, closure);
+        }
+        // optical_point_controls.seeker
+        OpticalSeekerState seeker_state = g.seeker;
+        const Opaque raw = g.opaque;
+        d4 q = p4(nw, 3); d3 origin = p3(nw, 0);
+        double old_time = old[13], new_time = nw[13];
+        bool collect = seeker_mode == 5 || seeker_mode == 8;
+        auto observation = [&](const OpticalSeekerState& temporary) {
+            return geometric_optical_observe(P.observation, temporary, raw, q, origin, target.position, {0., 0., 0.}, collect);
+        };
+        OpticalModesResult result = optical_modes_update(P.seeker, seeker_state, q, old_time, new_time, observation, seeker_mode, raw,
+                                                         true, true, false, P.los_check_timeout, inertial ? &designation : nullptr);
+        g.seeker = result.state; g.opaque = result.opaque;
+        const OpticalOutputs& obs = result.outputs;
+        s.seeker_direction = g.seeker.direction; s.seeker_distance = g.seeker.distance; s.seeker_point_valid = g.opaque[0] != 0;
+        tracking = obs.tracking;
+        d2 angles = obs.angles; d3 rate;
+        if (inertial) {
+            rate = obs.angular_rate;
+            estimate(tracking, g.seeker.direction, g.seeker.angular_rate, angles, rate);
+            // A lock gained or lost this tick clears the rate handed to guidance.
+            if (tracking != s.tracking) rate = {0., 0., 0.};
+        } else rate = tracking ? obs.angular_rate : d3{0., 0., 0.};
+        if (p.leading_gain > 0. && elapsed < add(p.leading_times[0], p.leading_times[1]))
+            angles = leading_angles(angles, rate, p4(nw, 3), p.leading_gain);
+        OrientationResult orientation = orientation_service(P.controls, g.controllers.orientation, elapsed, range_squared, p4(nw, 3), p3(nw, 10),
+                                                            angles, f32(context_value), dt);
+        s.fins = orientation.fins; s.orientation_auxiliary = orientation.auxiliary;
+        if (!orientation.override_) {
+            if (tracking || p.inertial_navigation) {
+                d3 feedback; for (int i = 0; i < 3; ++i) feedback[i] = mul(sub(nw[7 + i], old[7 + i]), safe_div(1., dt));
+                s.fins = guidance_service(P.controls, g.controllers.guidance, clocks, elapsed, time_to_hit, range_squared, p3(nw, 0), p4(nw, 3),
+                                          p3(nw, 7), feedback, s.seeker_direction, rate, p3(nw, 7), dt, s.fins, matrix_velocity_frame);
+                s.factors = propulsion_service(P.controls, g.controllers.propulsion, elapsed, p3(nw, 0), p3(nw, 7), time_to_hit, closure, dt);
+            } else s.fins = {0., 0.};
+        }
+        s.strength = obs.strength; s.count = obs.count; s.auxiliary_flag = p.auxiliary_flag; s.auxiliary = obs.auxiliary;
+    }
+    if (tracking || (s.mode != 0 && !p.reacquire)) s.mode = 4;
+    else if (s.mode == 4) { s.mode = 3; s.transition_time = nw[13]; }
+    else if (s.mode == 3 && !(p.scan_half_sector > p.half_fov)) s.mode = 5;
+    s.engaged = s.mode >= 3; s.tracking = tracking; s.direction = s.seeker_direction;
+    s.distance = s.seeker_distance; s.point_valid = s.seeker_point_valid;
+    if (p.designation_notification) {
+        s.designation_indicator = designation_indicator(p, s.inertial_source_tag, records); s.has_designation_indicator = true;
+    }
+    g.manager = s;
 }
 
 // supported_radar_step guidance -> radar_provider_controls.update -> radar_provider_manager.update

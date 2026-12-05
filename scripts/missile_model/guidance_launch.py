@@ -12,6 +12,7 @@ from kernels import f32,add,sub,mul,div
 from launch_spread import mix,STEP,MASK
 from optical_tracking import pre_slew_body
 from seeker_designation import point as designate
+from optical_prelaunch import lock_mode
 
 
 def signed_sample(seed):
@@ -19,13 +20,25 @@ def signed_sample(seed):
     return add(add(value,value),-3.)
 
 
+def autopilot_block(config):
+    """The block the property loader hands to the guidance loader.
+
+    143eb7ce5..80d6: selfHomingAutopilot replaces guidanceAutopilot, which
+    replaces propNavGuidance. The launch initializer reads the loaded block.
+    """
+    for key in ('selfHomingAutopilot','guidanceAutopilot','propNavGuidance'):
+        if key in config:return config[key]
+    return {}
+
+
 def properties(rocket,loaded_guidance):
-    family=rocket['guidanceType'];config=rocket['guidance'];autopilot=config.get('guidanceAutopilot',{})
+    family=rocket['guidanceType'];config=rocket['guidance'];autopilot=autopilot_block(config)
     p=dict(family=family,initial_mode=2 if autopilot.get('altitudeHoldEnabled',False) else
-        1 if autopilot.get('loftEnabled',False) else 0,course=int(loaded_guidance['guidance']['course_gain']>0.),
+        1 if loaded_guidance['guidance']['loft_enabled'] else 0,course=int(loaded_guidance['guidance']['course_gain']>0.),
         notify=bool(config.get('lockAfterLaunch',False)),semi_active=False)
     if family=='optical':
-        p.update(notify=int(config.get('lockAfterLaunch',0))>0,shared=loaded_guidance['seeker']['shared'],
+        # Initializer 143ebb5f0 notifies the launcher for any lock mode above lock-before-launch.
+        p.update(notify=lock_mode(config)>0,shared=loaded_guidance['seeker']['shared'],
             point_error=f32(config['opticalSeeker'].get('pointError',0.)),
             designation_error=f32(config.get('designationError',0.)))
     elif family=='radar':p['semi_active']=loaded_guidance['manager']['semi_active']

@@ -1,7 +1,9 @@
-"""Ideal aircraft support for the website's recovered radar flight composition.
+"""Ideal aircraft support for the website's recovered flight compositions.
 
 Aircraft motion and perfect sensor pointing are scenario assumptions. The
 provider manager, inertial estimate, seeker and controls remain recovered code.
+Radar missiles always fly with support; an optical missile does when its
+loaded manager has inertial navigation, the only path that reads the aircraft.
 """
 from copy import deepcopy
 
@@ -10,13 +12,51 @@ from geometric_radar import update as geometric_seeker, BOUND
 from kernels import f32, sub
 from optical_point_flight import update as flight_update
 from radar_provider_controls import update as provider_controls
-from radar_provider_properties import extend
+from radar_provider_properties import extend, inertial_properties, same, flag
+from optical_provider_controls import update as optical_provider_controls
+from geometric_optical_observation import observe as optical_observe
 from missile_initialization import radar_properties
+
+
+def optical_support(properties):
+    """Whether this optical missile's flight manager reads the launching aircraft."""
+    return bool(properties['guidance']['manager']['inertial_navigation'])
+
+
+def optical_profile_with_support(profile):
+    """Add the provider manager's loaded fields to an inertial optical profile.
+
+    The seeker's rate limit and designation mask and the inertial block are
+    read where the property loader stores them; nothing is tuned here. Other
+    optical profiles are returned as they are.
+    """
+    if not optical_support(profile['properties']):
+        return profile
+    out = deepcopy(profile)
+    p = out['properties']
+    guidance = p['guidance']
+    inertial = inertial_properties(p['rocket']['guidance'])
+    manager = guidance['manager']
+    same(flag(manager['designation_notification'], 'designation_notification'), inertial['datalink'], 'parent+1e1 datalink')
+    extra = dict(rate_max=guidance['seeker']['shared']['rate_max'], designation_mask=guidance['seeker']['designation_mask'],
+                 datalink_reconnect=inertial['reconnect'], datalink_limit=inertial['channels_max'],
+                 datalink_counter=inertial['keep_channels_for_last'])
+    for key, value in extra.items():
+        if key in manager:
+            same(manager[key], value, 'existing manager.' + key)
+        manager[key] = value
+    if 'inertial' in guidance:
+        same(guidance['inertial'], inertial, 'existing expanded inertial properties')
+    guidance['inertial'] = inertial
+    out['properties_sha256'] = digest(p)
+    return out
 
 
 def profile_with_support(profile):
     """Validate provider fields using the saved native channel, retaining policy."""
     from pathlib import Path
+    if profile.get('family') == 'optical':
+        return optical_profile_with_support(profile)
     out = deepcopy(profile)
     p = out['properties']
     launcher = radar_properties()[Path(out['asset']).name]
@@ -84,3 +124,32 @@ def supported_radar_step(launch, *, immutable_properties=False):
                                      seeker_step=geometric_seeker,**kwargs)
         return flight_update(p,state,targets,dt,guidance_step=guidance)
     return step
+
+
+def supported_optical_step(launch):
+    """Flight step of an inertial optical missile with the ideal aircraft support.
+
+    Each point target carries its velocity as well as its position, for the
+    aircraft's designation record. The seeker keeps the geometric optical policy.
+    """
+    launch = deepcopy(launch)
+
+    def step(p, state, targets, dt):
+        if len(targets) != 1 or 'velocity' not in targets[0]:
+            raise ValueError('Ideal optical support requires one point target with its velocity')
+
+        def guidance(properties, history, old, new, elapsed, clocks, points, **kwargs):
+            context = ideal_context(launch, points[0], new[13], properties['manager']['designation_mask'])
+            return optical_provider_controls(properties,history,old,new,elapsed,clocks,points,context,
+                                             observation_step=optical_observe,**kwargs)
+        return flight_update(p,state,targets,dt,guidance_step=guidance)
+    return step
+
+
+def supported_step(flight, launch, *, immutable_properties=False):
+    """The flight step that carries aircraft support for this session, or None."""
+    if flight.family == 'radar':
+        return supported_radar_step(launch, immutable_properties=immutable_properties)
+    if flight.family == 'optical' and optical_support(flight.properties):
+        return supported_optical_step(launch)
+    return None

@@ -9,10 +9,15 @@
   let meta=null, loading=null, result=null, playing=false, lastFrame=0, playbackTime=0, downloadUrl=null, flightRevision=0, animationFrame=0;
   const activeJobs=new Set();
   const launcherAircraft = {}, launchers = window.missileLaunchers, jobVersions = new Map();
+  // Rows launched before the seeker has locked. Only a missile whose launcher allows it (the model's answer in the
+  // catalog) shows the switch (Leo, 2026-12-05).
+  const withoutLock = {};
+  const canLaunchWithoutLock=id=>!!meta?.missiles.find(m=>m.id===id)?.launch_without_lock;
+  const launchesWithoutLock=id=>!!withoutLock[id]&&canLaunchWithoutLock(id);
   const visuals = window.missileModels;
   let selectedMissiles=[], flights=[], resultColors=[], timeline=[], comparison=null, batchRunning=false, cancelRequested=false, focusIndex=0;
   const flightColors=['#38c9d7','#b79aff','#91d477','#ee8eb6','#f0d367','#e0b0ff','#cfb296','#f08070'];
-  const rowName=id=>[meta?.missiles.find(m=>m.id===id)?.name||id,!versionOf(id)&&selectedMissiles.some(versionOf)&&GameVersions.default,launchers.sharedLauncherName(meta,selectedMissiles,id,launcherAircraft[id])].filter(Boolean).join(' · ');
+  const rowName=id=>[meta?.missiles.find(m=>m.id===id)?.name||id,!versionOf(id)&&selectedMissiles.some(versionOf)&&GameVersions.default,launchers.sharedLauncherName(meta,selectedMissiles,id,launcherAircraft[id]),launchesWithoutLock(id)&&'no lock'].filter(Boolean).join(' · ');
   // A finished flight keeps the name it flew under, whatever its row has become since.
   const missileName=id=>flights.find(f=>f.scenario.missile===id)?.scenario.label||rowName(id);
   const baseId=key=>window.GameVersions?.baseMissile(key)??key;
@@ -118,13 +123,15 @@
   for(const [key,tab] of toolTabs) el(tab).addEventListener('click',()=>selectTab(key));
   document.addEventListener('tool-tab-leave',event=>{
     if(event.detail==='missile'&&meta)
-      sidebarRows.missiles={selected:[...selectedMissiles],meta,launchers:{...launcherAircraft}};
+      sidebarRows.missiles={selected:[...selectedMissiles],meta,launchers:{...launcherAircraft},withoutLock:{...withoutLock}};
   });
   function restoreSidebar(){
     const saved=sidebarRows.missiles;if(!saved)return;
     meta=saved.meta;selectedMissiles=[...saved.selected];
     for(const id of Object.keys(launcherAircraft))delete launcherAircraft[id];
     Object.assign(launcherAircraft,saved.launchers);
+    for(const id of Object.keys(withoutLock))delete withoutLock[id];
+    Object.assign(withoutLock,saved.withoutLock);
     populateMissiles();renderSelected();changed();busy(batchRunning);
   }
   async function load() {
@@ -153,7 +160,8 @@
     el('missile-target-azimuth').value=String(azimuth);el('missile-target-distance').value=String(distance);el('missile-target-position-1').value=String(offset[1]);
   }
   function inputs() {
-    const config={missiles:[...selectedMissiles], launch_aircraft:Object.fromEntries(selectedMissiles.filter(id=>launchers.needsAircraft(meta,id)).map(id=>[id,launchers.resolve(meta,id,launcherAircraft[id])]))};
+    const config={missiles:[...selectedMissiles], launch_aircraft:Object.fromEntries(selectedMissiles.filter(id=>launchers.needsAircraft(meta,id)).map(id=>[id,launchers.resolve(meta,id,launcherAircraft[id])])),
+      without_lock:Object.fromEntries(selectedMissiles.filter(launchesWithoutLock).map(id=>[id,true]))};
     for(const role of ['launch','target']) {
       const [speed,heading,climb]=['speed','course','climb'].map(key=>Number(el(`missile-${role}-${key}`).value));
       const horizontal=speed/3.6*Math.cos(radians(climb));
@@ -206,6 +214,7 @@
   function copyRow(i) {
     const id=selectedMissiles[i],key=GameVersions.freeRow(meta,id,selectedMissiles);
     if(launcherAircraft[id])launcherAircraft[key]=launcherAircraft[id];
+    if(withoutLock[id])withoutLock[key]=true;
     selectedMissiles.push(key);renderSelected();filterMissiles();changed();busy(false);
   }
   function renderSelected() {
@@ -219,16 +228,27 @@
           selectedMissiles[i]=key;
           if(launcherAircraft[id])launcherAircraft[key]=launcherAircraft[id];
           if(key!==id)delete launcherAircraft[id];
+          if(key!==id){if(withoutLock[id])withoutLock[key]=true;delete withoutLock[id];}
           renderSelected();filterMissiles();changed();busy(false);
         },onLoaded:rowLoaded}));
       }
       const duplicate=card.querySelector('[data-action=duplicate]');duplicate.disabled=batchRunning||selectedMissiles.length>=8;
       duplicate.addEventListener('click',()=>copyRow(i));
       const remove=card.querySelector('[data-action=remove]');remove.disabled=batchRunning;remove.setAttribute('aria-label','Remove '+rowName(id));
-      remove.addEventListener('click',()=>{selectedMissiles.splice(i,1);delete launcherAircraft[id];renderSelected();filterMissiles();changed();busy(false);});
+      remove.addEventListener('click',()=>{selectedMissiles.splice(i,1);delete launcherAircraft[id];delete withoutLock[id];renderSelected();filterMissiles();changed();busy(false);});
       if(launchers.needsAircraft(meta,id))card.append(launchers.selector(meta,id,launcherAircraft[id],batchRunning,aircraft=>{
         launcherAircraft[id]=aircraft;changed();busy(false);
       }));
+      if(canLaunchWithoutLock(id)){
+        const field=document.createElement('label'),box=document.createElement('input'),text=document.createElement('span');
+        field.className='check-row missile-lock-field';box.type='checkbox';box.checked=!!withoutLock[id];box.disabled=batchRunning;
+        text.textContent='Launch without lock';
+        field.title='The seeker stays closed at launch. The missile flies to the target on inertial guidance and locks on by itself once it is close enough.';
+        box.addEventListener('change',()=>{if(box.checked)withoutLock[id]=true;else delete withoutLock[id];changed();busy(false);});
+        // The form's input handler already marks the setup as changed; this change is the row's own.
+        box.addEventListener('input',event=>event.stopPropagation());
+        field.append(box,text);card.append(field);
+      }
       return card;
     }));
     updateAddButton();
@@ -352,7 +372,7 @@
     el('missile-run').disabled=value||!meta||!selectedMissiles.length||selectedMissiles.some(id=>!launchers.valid(meta,id,launchers.resolve(meta,id,launcherAircraft[id])));
     el('missile-cancel').hidden=!value;el('missile-reset').disabled=value;
     root.querySelectorAll('[data-preset]').forEach(button=>button.disabled=value);
-    el('missile-selected').querySelectorAll('button,select').forEach(button=>button.disabled=value);
+    el('missile-selected').querySelectorAll('button,select,input').forEach(button=>button.disabled=value);
     updateAddButton();
   }
   el('missile-search').addEventListener('input',()=>filterMissiles());
@@ -383,7 +403,8 @@
   }
   root.querySelectorAll('[data-preset]').forEach(button=>button.addEventListener('click',()=>applyPreset(button.dataset.preset)));
   el('missile-reset').addEventListener('click',()=>{
-    selectedMissiles=[];for(const id of Object.keys(launcherAircraft))delete launcherAircraft[id];renderSelected();busy(false);
+    selectedMissiles=[];for(const id of Object.keys(launcherAircraft))delete launcherAircraft[id];
+    for(const id of Object.keys(withoutLock))delete withoutLock[id];renderSelected();busy(false);
     el('missile-search').value='';filterMissiles();
     applyPreset('chase');if(!meta)load();
   });
@@ -393,7 +414,7 @@
   window.missileSimulator={load(scenario){
     if(batchRunning)return false;
     selectTab('missile');
-    const place=key=>{launcherAircraft[key]=scenario.launcher.aircraft_id||'';selectedMissiles=[key];renderSelected();filterMissiles();changed();busy(false);};
+    const place=key=>{launcherAircraft[key]=scenario.launcher.aircraft_id||'';delete withoutLock[key];selectedMissiles=[key];renderSelected();filterMissiles();changed();busy(false);};
     if(versionOf(scenario.missile))(async()=>{await load();try{place(GameVersions.missileRow(meta,baseId(scenario.missile),versionOf(scenario.missile),rowLoaded));}catch(error){showError(error.message);}})();
     else place(baseId(scenario.missile));
     const origin=scenario.launcher.position;
@@ -415,10 +436,10 @@
     try {
       const runFlight=async i=>{
         const id=submitted.missiles[i],version=versionOf(id);let activeJob=null;
-        const {missiles,launch_aircraft,...shared}=submitted;
+        const {missiles,launch_aircraft,without_lock,...shared}=submitted;
         el('missile-status').textContent=`Submitting ${i+1}/${missiles.length} · ${rowName(id)}…`;
         try {
-          const job=await request('/api/missiles/jobs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...shared,missile:baseId(id),launcher:launchers.launcher(shared.launcher,launch_aircraft[id])})},version);activeJob=job.id;activeJobs.add(activeJob);jobVersions.set(activeJob,version);
+          const job=await request('/api/missiles/jobs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...shared,missile:baseId(id),launcher:launchers.launcher(shared.launcher,launch_aircraft[id]),...(without_lock[id]?{launch_without_lock:true}:{})})},version);activeJob=job.id;activeJobs.add(activeJob);jobVersions.set(activeJob,version);
           if(cancelRequested)await request('/api/missiles/jobs/'+activeJob+'/cancel',{method:'POST'},version);
           for(;;) {
             const status=await request('/api/missiles/jobs/'+activeJob,{},version);
@@ -483,6 +504,12 @@
       Plotly.relayout(chart,{'scene.aspectratio':Object.fromEntries(Object.entries(flightAspectBase).map(([k,v])=>[k,v*zoom]))});
     }
   }).observe(el('missile-chart'));
+  // A flight launched without a lock: when its seeker locked on, or that it never did.
+  function lockNote(flight) {
+    if(!flight.scenario.launch_without_lock)return '';
+    const locked=(flight.tracking_transitions||[]).find(t=>t.tracking);
+    return locked?` · seeker locked at ${locked.time_s.toFixed(2)} s`:' · seeker never locked';
+  }
   // Seeker states as short codes (Leo, 2026-10-27): tracking (observed or coasting on the track), inertial guidance, acquiring.
   const trackingLabels={observed:'TRK',coasting:'TRK',inertial:'IOG',acquiring:'ACQ'};
   const formatValue=(value,unit='',digits=1)=>Number.isFinite(value)?`${value.toLocaleString(undefined,{maximumFractionDigits:digits,minimumFractionDigits:digits})}${unit?' '+unit:''}`:'Unavailable';
@@ -756,7 +783,7 @@
     }
     const frames=flights.map(f=>playbackFrame(f,time,el('missile-view').value)),row=frames[focusIndex].sample;
     const finished=time>=result.elapsed_s;
-    el('missile-frame').textContent=`${missileName(result.scenario.missile)} · `+(finished?`${result.outcome.label} at ${result.elapsed_s.toFixed(2)} s`:row.kind==='proximity_event'?'Target proximity event':(trackingLabels[row.tracking_state]||'—'));
+    el('missile-frame').textContent=`${missileName(result.scenario.missile)} · `+(finished?`${result.outcome.label} at ${result.elapsed_s.toFixed(2)} s`+lockNote(result):row.kind==='proximity_event'?'Target proximity event':(trackingLabels[row.tracking_state]||'—'));
     const targetPosition=result.scenario.target.position.map((v,i)=>v+result.scenario.target.velocity[i]*time);
     const positions=[...frames.map(f=>f.position),targetPosition];
     const projected=Object.fromEntries(Object.entries(projectedPositions(positions)).map(([axis,values])=>[axis,values.map(v=>[v])]));

@@ -352,24 +352,6 @@ RadarSeekerResult radar_tracking_update(const RadarModesProps& p, const RadarSee
     return r;
 }
 
-// ------------------------------------------------- seeker_designation.point
-inline Shared designation_point(const SharedProps& p, const d4& quaternion, const d3& direction, const d3& angular_rate,
-                                const d2& previous_angles, bool gate_previous) {
-    d4 q = f32s(quaternion); d3 dir = f32s(direction);
-    double x = dir[0], y = dir[1], z = dir[2];
-    d2 angles = {atan2n(-z, x), atan2n(y, sqrt32(add(mul(z, z), mul(x, x))))};
-    double limit = p.lock_angle_max;
-    d2 tested = gate_previous ? f32s(previous_angles) : angles;
-    bool accepted = std::fabs(tested[0]) < limit && std::fabs(tested[1]) < limit;
-    for (double& a : angles) a = mn(limit, mx(-limit, a));
-    d3 rate = rotate(q, f32s(angular_rate));
-    Shared out;
-    out.angles = angles; out.direction = boresight_of(q, angles);
-    for (int i = 0; i < 3; ++i) out.angular_rate[i] = mn(10., mx(-10., rate[i]));
-    out.accepted = accepted ? 1 : 0;
-    return out;
-}
-
 // --------------------------------------------------- radar_designation.apply
 inline std::pair<RadarSeekerState,bool> apply_designation(const DesignationProps& p, const RadarSeekerState& state, const RFrame& frame,
                                                            const Designation& designation, double dt) {

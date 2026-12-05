@@ -40,7 +40,9 @@ public:
 };
 
 static V evaluation(V config,V layer,V azimuth,V distance,V escape){
- import_module("missile_envelope");
+ // The flight module installs its telemetry wrappers when it loads; load it
+ // before the cleanup boundary so the wrappers outlive this sample.
+ import_module("missile_envelope");import_module("missile_worker");
  InvocationGuard scope;
  V actors=invoke("missile_envelope","states",{config,layer,azimuth,distance,escape});
  try{return invoke("missile_envelope","evaluate",{member(config,"missile"),item(actors,0),item(actors,1),member(config,"early_exit")});}
@@ -129,6 +131,7 @@ int main(int argc,char**argv){
    V request=json_parse(data);watch_parent(request);
    // Load modules outside the invocation cleanup boundary.
    import_module(mode=="envelope"||mode=="envelope-setup"||mode=="evaluate"?"missile_envelope":mode=="call"?member(request,"module").as_string():"missile_worker");
+   if(mode=="envelope"||mode=="evaluate")import_module("missile_worker");
    InvocationGuard scope;V result;
    if(mode=="envelope")result=envelope(request);
    else if(mode=="envelope-setup"){V c=invoke("missile_envelope","validate",{request}),a=invoke("missile_envelope","azimuths",{c});result=make_dict({{"config",c},{"azimuths_deg",a},{"mirrored",invoke("missile_envelope","mirrored",{c})},{"rays_total",int(iter(member(c,"layers_m")).size()*iter(a).size()*(member(c,"escape").is_none()?1:2))}});}

@@ -22,9 +22,9 @@ class LaunchSupport(unittest.TestCase):
         self.assertEqual({path: reason for path, reason in refused.items() if reason}, {})
 
     def test_model_refusal_is_reported_not_raised(self):
-        loal = profile('us_aim9l_sidewinder')
-        loal['properties']['rocket']['guidance'].update(lockAfterLaunch=True, inertialNavigation=True)
-        self.assertEqual(support.refusal(loal)['kind'], 'not_modelled')
+        permanent = profile('us_aim9l_sidewinder')
+        permanent['properties']['rocket']['guidance'].update(permanentlyActivated=True)
+        self.assertEqual(support.refusal(permanent)['kind'], 'not_modelled')
         broken = profile('us_aim9l_sidewinder')
         del broken['properties']['guidance']['seeker']
         self.assertEqual(support.refusal(broken)['kind'], 'setup_failed')
