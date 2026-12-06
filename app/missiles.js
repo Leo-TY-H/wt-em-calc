@@ -439,7 +439,10 @@
         const {missiles,launch_aircraft,without_lock,...shared}=submitted;
         el('missile-status').textContent=`Submitting ${i+1}/${missiles.length} · ${rowName(id)}…`;
         try {
-          const job=await request('/api/missiles/jobs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...shared,missile:baseId(id),launcher:launchers.launcher(shared.launcher,launch_aircraft[id]),...(without_lock[id]?{launch_without_lock:true}:{})})},version);activeJob=job.id;activeJobs.add(activeJob);jobVersions.set(activeJob,version);
+          // A simulator flight runs to a real ending (hit, ground, lifetime, distance limit, lost track): the server's
+          // early stop for a shot that can no longer hit is switched off, so a miss is shown to its end and its
+          // closest approach covers the whole flight (Leo, 2026-12-05).
+          const job=await request('/api/missiles/jobs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...shared,early_exit:false,missile:baseId(id),launcher:launchers.launcher(shared.launcher,launch_aircraft[id]),...(without_lock[id]?{launch_without_lock:true}:{})})},version);activeJob=job.id;activeJobs.add(activeJob);jobVersions.set(activeJob,version);
           if(cancelRequested)await request('/api/missiles/jobs/'+activeJob+'/cancel',{method:'POST'},version);
           for(;;) {
             const status=await request('/api/missiles/jobs/'+activeJob,{},version);
