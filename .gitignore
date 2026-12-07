@@ -50,6 +50,11 @@
 !/app/icons/neothunderism-mark.png
 !/app/icons/neothunderism-source.png
 !/app/index.html
+!/app/loadout-icons.css
+!/app/loadout-icons.js
+!/app/loadout-icons/
+!/app/loadout-icons/index.json
+!/app/loadout-icons/*.webp
 !/app/missiles.css
 !/app/missiles.js
 !/app/missile-envelope.css
@@ -73,6 +78,8 @@
 !/scripts/aircraft_catalog.py
 !/scripts/aircraft_description.py
 !/scripts/aircraft_loadouts.py
+!/scripts/loadout_icons.py
+!/scripts/sync_loadout_icons.py
 !/scripts/aircraft_model.py
 !/scripts/aircraft_upgrades.py
 !/scripts/bomb_plane.py

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026.12.06.1
+
+- **The loadout dialog shows the game's own loadout pictures.** Every pylon and every pylon option carries the icon the game shows for it, and each preset has a row of pylon icons under it, as in the game's secondary weapons window.
+- Aircraft without a pylon editor get the same rows, placed by the game's own rule, and their presets now use the whole dialog.
+- Loadout masses, drag and charts are unchanged.
+
 ## 2026.12.05.2
 
 - **The inertial IR missiles of game build 2.62 are modelled.** MICA-IR, AIM-9X, AIM-9X Block II, AIM-2000 (IRIS-T), AIM-132 (ASRAAM), PL-10, Python 5, R-74M2 and RB 98 are back in the missile list, in the simulator and in the launch envelope. Their launcher sequence, inertial navigation, lock after launch, datalink and loft follow the game's own code. A standard launch envelope takes about as long as for the older missiles.

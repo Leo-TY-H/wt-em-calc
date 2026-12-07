@@ -29,6 +29,8 @@
 !app/*.js
 !app/*.css
 !app/release.json
+!app/loadout-icons/
+!app/loadout-icons/*.webp
 !app/icons/
 !app/icons/*.png
 !app/icons/*.svg

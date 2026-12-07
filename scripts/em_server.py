@@ -582,7 +582,7 @@ class Handler(BaseHTTPRequestHandler):
     def file(self,path):
         if not path.is_file():return self.respond(dict(error='Not found'),404)
         data=path.read_bytes();self.send_response(200)
-        mime=mimetypes.guess_type(str(path))[0] or 'application/octet-stream'
+        mime=mimetypes.guess_type(str(path))[0] or ('image/webp' if path.suffix=='.webp' else 'application/octet-stream')
         self.send_header('Content-Type',mime);self.send_header('Content-Length',str(len(data)))
         self.send_header('Cache-Control','no-cache');self.send_header('X-Content-Type-Options','nosniff')
         self.end_headers();self.wfile.write(data)
@@ -753,6 +753,8 @@ class Handler(BaseHTTPRequestHandler):
         names['/fonts/wt-symbols.ttf']='fonts/wt-symbols.ttf'
         names.update({f'/icons/neothunderism-{size}.png':f'icons/neothunderism-{size}.png' for size in (16,32,180,192,512)})
         names.update({f'/icons/neothunderism-{asset}':f'icons/neothunderism-{asset}' for asset in ('mark.svg','mark.png','app.svg','favicon.svg')})
+        names.update({'/loadout-icons.js':'loadout-icons.js','/loadout-icons.css':'loadout-icons.css'})
+        if path.startswith('/loadout-icons/') and path.endswith('.webp') and path[15:-5].replace('_','').isalnum():return self.file(APP/path[1:])
         if path in names:return self.file(APP/names[path])
         return self.respond(dict(error='Not found'),404)
     def do_POST(self):

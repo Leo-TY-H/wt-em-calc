@@ -1252,6 +1252,7 @@ function renderLoadoutEditor(){
     loadoutFigures(loadoutTotals(d.draft.preset===null?{tiers:d.draft.tiers}:d.draft.preset,info));
   $('loadout-released').disabled=bare;
   $('loadout-apply').disabled=problems.length>0;
+  window.LoadoutIcons?.decorate(d);
 }
 $('loadout-edit').addEventListener('click',()=>openLoadoutEditor());
 $('loadout-preset-list').addEventListener('click',event=>{

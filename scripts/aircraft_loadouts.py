@@ -644,14 +644,24 @@ def summary(name, vehicle=''):
         return dict(label=label, mass_kg=round(s['store_mass_kg'] + s['gun_mass_kg'], 1), drag_area_m2=round(s['drag_area'], 5),
                     boosters=any(booster_store(value['items'][i], tanks) for i in own))
 
-    presets = [dict(id=p['id'], req=p.get('req'), tiers=p['tiers'], error=p.get('error'), **describe(p['items']))
+    # Pictures: the game's icon of each pylon cell (loadout_icons); text only when they cannot be read.
+    try:
+        from aircraft_ammunition import profile as ammunition_profile
+        from loadout_icons import describe as pictures_of
+        pictures = pictures_of(vehicle or ammunition_profile(name, vehicle or None).get('vehicle_id') or name)
+    except (OSError, ValueError, KeyError, TypeError):
+        pictures = dict(presets={}, options={})
+
+    presets = [dict(id=p['id'], req=p.get('req'), tiers=p['tiers'], error=p.get('error'),
+                    icons=pictures['presets'].get(p['id']), **describe(p['items']))
                for p in value['presets'] if not p.get('hidden')]
     editor = None
     if value['editor']:
         e = value['editor']
         editor = dict(count=e['count'], limits=e['limits'],
                       tiers=[dict(tier=t['tier'], slot=t['slot'], center=t['center'],
-                                  options=[dict(id=o['id'], req=o['req'], icon=o['icon'], editor_mass_kg=o['mass'], error=o.get('error'),
+                                  options=[dict(id=o['id'], req=o['req'], icon=o['icon'] or pictures['options'].get((t['slot'], o['id'])),
+                                                editor_mass_kg=o['mass'], error=o.get('error'),
                                                 banned=o['banned'], dependent=o['dependent'], **describe(o['items']))
                                            for o in t['options']]) for t in e['tiers']])
     return dict(supported=True, presets=presets, editor=editor)
