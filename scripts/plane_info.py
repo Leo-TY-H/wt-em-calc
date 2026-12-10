@@ -387,6 +387,7 @@ GEAR_TOP_M = 15000
 GEAR_COARSE_M = 1000   # altitude step of the first pass of the gear switch curves
 GEAR_FINE_M = 200      # altitude step where a switch lies
 GEAR_SPEED_KMH = 25    # true-airspeed step a row is first read at; a switch is then placed within 1 km/h
+GEAR_HOLE_KMH = 5      # a switch may lie across this many speeds without a state
 GEAR_LOW_IAS = 100.    # the curves start at the stall speed, or here where that is not known
 GEAR_END_M = 50        # the switch at the slowest speed is placed within this many metres
 GEAR_TOP_TAS = 800     # and end at the VNE or this true airspeed (the engine page's settled rows reach it)
@@ -449,12 +450,16 @@ def gear_curves(name, throttle, pitch, mass, stages, low_ias_kmh, vne_ias_kmh):
             while gb < floor:
                 lower, at = gb, b
                 while at - a > 1:
-                    middle = (a + at) // 2
-                    here = gear(middle)
+                    # The solved speed nearest the middle: single speeds without a state lie right at a switch
+                    # (Hornet Mk.III at 50% throttle, 1,400 m: none at 666 km/h, gear 2 below it and gear 1 above).
+                    here = middle = None
+                    for middle in sorted(range(a + 1, at), key=lambda x:abs(x - .5 * (a + at))):
+                        here = gear(middle)
+                        if here is not None:break
                     if here is None:break
                     if here >= floor:a = middle
                     else:at, lower = middle, here
-                if at - a > 1:break
+                if at - a > GEAR_HOLE_KMH:break
                 changes += [(g, .5 * (a + at) * factor) for g in range(lower + 1, floor + 1)]
                 floor, a = lower, at
             floor = min(floor, gb)
@@ -465,13 +470,13 @@ def gear_curves(name, throttle, pitch, mass, stages, low_ias_kmh, vne_ias_kmh):
         if not rows[height][0] or rows[height][0] == {stages}:break
     for low, high in zip(sorted(rows), sorted(rows)[1:]):
         if rows[low][0] == rows[high][0] and len(rows[low][0]) == 1:continue
-        # From the end that holds a switch towards the other, up to the first step that has none and is in the other
-        # end's gear at every speed: nothing lies beyond it.
+        # From the end that holds a switch towards the other, up to the first step that is in the other end's one
+        # gear at every speed: nothing lies beyond it.
         heights, other = list(range(low + GEAR_FINE_M, high, GEAR_FINE_M)), high
         if rows[high][1] and not rows[low][1]:heights, other = heights[::-1], low
         for height in heights:
             rows[height] = row(height)
-            if not rows[height][1] and rows[height][0] == rows[other][0]:break
+            if len(rows[height][0]) == 1 and rows[height][0] == rows[other][0]:break
     curves = {}
     for height in sorted(rows):
         for gear, ias in rows[height][1]:curves.setdefault(gear, []).append((ias, float(height)))
