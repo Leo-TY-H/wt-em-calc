@@ -16,6 +16,16 @@ schedule are not necessarily the same"):
 - extending: the speed where the flaps' outward travel stops (dvFlapsOut reaching zero, flap_model.deployment_speed_limit;
   flaps already out stay out), drawn below the holding limit.
 
+Performance (Leo, 2026-12-10: "top speed in level flight, best climb rate and speed for it, best sustained turn rate,
+stall speed"), at the aircraft's settings and the page's altitude, flaps up unless said:
+- top speed, best climb and stall speed come from the engine page's 1 g level-flight curve (engine_performance, the EM
+  plotter's point solve with the Instructor off, so it ends at the real stall): top speed where its SEP falls to zero
+  (the aircraft's own speed limit where it is still positive there); best climb the highest of min(SEP, airspeed), the
+  steady climb rate while SEP is below the airspeed and a vertical climb above it; stall the lowest speed that holds
+  1 g at the set throttle, flaps up and fully down;
+- best sustained turn is the highest turn rate with SEP at or above zero on the EM diagram itself (em_march_chart at the
+  EM page's defaults, Mouse aim): the peak of its SEP 0 contour or of the boundary where SEP is still positive.
+
 A flap efficiency score (lift gain over drag gain at the Instructor's full pull) was built and removed the same day
 (Leo, 2026-11-19: "just remove this feature"); it is in the branch history before this commit.
 """
@@ -130,8 +140,10 @@ def mass_figures(chart, entry):
     m, fm_mass, area = chart.mass, chart.fm['Mass'], float(chart.model['geometry']['area'])
     total, fuel, payload, extra = (float(m[k]) for k in ('mass', 'fuel_mass', 'payload_mass', 'additional_mass_kg'))
     empty = float(scalar(fm_mass.get('EmptyMass'), 0.))
+    rest = total - empty - fuel - payload - extra
     return section('MASS', [
         figure('Empty', empty, 'kg'),
+        figure('Crew and oil', rest if rest > .5 else None, 'kg'),
         figure('Fuel', fuel, 'kg', note=f"{chart.config['fuel_percent']:g}%"),
         figure('Fuel capacity', entry.get('fuel_capacity'), 'kg'),
         figure('Weapons and ammunition', payload if payload > 0. else None, 'kg'),
@@ -186,6 +198,69 @@ def limit_figures(chart, entry, profile):
     return section('LIMITS', rows)
 
 
+def level_curve(name, altitude, throttle, mass, speeds):
+    """The solved rows of the engine page's 1 g level-flight sweep over true airspeed (its refinement follows SEP)."""
+    from engine_performance import compute as engine_sweep
+    result = engine_sweep(name, float(altitude), 300., float(throttle), None, None, 'speed', True, mass, None, speeds, 'sep')
+    return [r for r in result['modes'][0]['speed'] if r.get('solved') and r.get('ps_mps') is not None]
+
+
+def sustained_turn(name, altitude, throttle, mass, top_kmh):
+    """(turn rate deg/s, true airspeed km/h) of the best sustained turn on the EM diagram, or None."""
+    import em_march_chart
+    from em_solver import aircraft_settings
+    config = settings(dict(aircraft=[name], altitude_m=float(altitude), throttle=throttle / 100., afterburner=throttle > 100.,
+                           speed_max_kmh=float(min(4000., max(300., math.ceil(top_kmh / 10.) * 10. + 50.))), **json.loads(mass)))
+    # Only the march chart: an aircraft outside it would run the slow sampler.
+    if not em_march_chart.eligible(aircraft_settings(config, name))[0]:return None
+    data = em_march_chart.compute(config)
+    aircraft = next((a for a in data['aircraft'] if a.get('chart_solver', 'march') == 'march'), None)
+    if aircraft is None or not aircraft.get('columns'):return None
+    em_march_chart.enrich(data, aircraft)
+    curve = aircraft.get('sustained_curve') or {}
+    best = [(y, x) for x, y in zip(curve.get('x', ()), curve.get('y', ())) if x is not None and y is not None]
+    # Where SEP is still positive on the boundary the boundary itself is sustained.
+    for column in aircraft['columns']:
+        b = column.get('boundary')
+        if b and b.get('valid') and b.get('ps_mps') is not None and b['ps_mps'] >= 0.:best.append((float(b['turn_dps']), float(column['speed_kmh'])))
+    return max(best) if best else None
+
+
+def performance_figures(name, altitude, throttle, mass, has_flaps, lock):
+    """Top speed, best climb, best sustained turn and stall speed; a row is left out where its calculation finds nothing.
+    lock: the solver lock, held here only around the EM chart (the level-flight sweeps hold it themselves)."""
+    rows = []
+    try:curve = level_curve(name, altitude, throttle, mass, (0., 4000.))
+    except ValueError:curve = []
+    top = None
+    if curve:
+        climbing = [i for i, r in enumerate(curve) if r['ps_mps'] >= 0.]
+        if climbing:
+            i = climbing[-1]
+            if i + 1 < len(curve):
+                a, b = curve[i], curve[i + 1]
+                top = a['speed_kmh'] + (b['speed_kmh'] - a['speed_kmh']) * a['ps_mps'] / (a['ps_mps'] - b['ps_mps'])
+                rows.append(figure('Top speed', top, 'km/h TAS'))
+            else:
+                top = curve[i]['speed_kmh']
+                rows.append(figure('Top speed', top, 'km/h TAS', note='speed limit'))
+            best = max(curve, key=lambda r: min(r['ps_mps'], r['speed_kmh'] / 3.6))
+            rows.append(figure('Best climb rate', min(best['ps_mps'], best['speed_kmh'] / 3.6), 'm/s', 1, note=f"at {best['ias_kmh']:,.0f} km/h IAS"))
+    try:
+        with lock:turn = sustained_turn(name, altitude, throttle, mass, top or 1300.)
+    except (ValueError, KeyError, IndexError):turn = None
+    if turn:rows.append(figure('Best sustained turn', turn[0], '°/s', 1, note=f'at {turn[1]:,.0f} km/h TAS'))
+    if curve:
+        stall = [curve[0]['ias_kmh']]
+        if has_flaps:
+            try:flapped = level_curve(name, altitude, throttle, json.dumps(dict(json.loads(mass), flaps_percent=100.), sort_keys=True),
+                                      (0., math.ceil(curve[0]['speed_kmh'] * 1.15 + 20.)))
+            except ValueError:flapped = []
+            stall.append(flapped[0]['ias_kmh'] if flapped else None)
+        rows.append(figure('Stall speed · clean / full flaps', stall, 'km/h IAS'))
+    return section('PERFORMANCE', rows)
+
+
 ENGINE_NAMES = {'Inline': 'inline piston', 'Radial': 'radial piston', 'Jet': 'jet', 'TurboProp': 'turboprop', 'Rocket': 'rocket'}
 
 
@@ -226,6 +301,8 @@ def compute(name, altitude, throttle, mass='{}'):
     entry = AIRCRAFT[name]
     if not entry.get('supported'):raise ValueError(entry.get('reason') or 'Aircraft not supported')
     started = time.perf_counter()
+    # The level-flight sweeps take the engine page's lock themselves (it is not re-entrant); the rest runs under it here.
+    performance = performance_figures(name, altitude, throttle, mass, bool(entry.get('has_flaps')), LOCK)
     with LOCK:
         chart = solver(name, altitude, throttle, mass)
         profile = entry['flaps']
@@ -233,7 +310,8 @@ def compute(name, altitude, throttle, mass='{}'):
         from air_state import speed_of_sound
         return dict(aircraft_id=name, name=entry['name'], propulsion=entry['propulsion'], altitude_m=altitude, throttle_percent=throttle,
                     mass_kg=float(chart.mass['mass']),
-                    sections=[mass_figures(chart, entry), aerodynamic_figures(chart, entry), limit_figures(chart, entry, profile),
+                    sections=[performance, mass_figures(chart, entry),
+                              aerodynamic_figures(chart, entry), limit_figures(chart, entry, profile),
                               propulsion_figures(chart, entry, name, mass)],
                     flaps=dict(available=bool(profile['available']), limits=limits, detents=detents,
                                ias_per_mach=float(speed_of_sound(altitude)) * 3.6 * ias_factor(altitude)),
