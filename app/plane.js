@@ -26,7 +26,7 @@
   <main>
     <div id="plane-error" class="error" role="alert" hidden></div>
     <div id="plane-empty" class="plane-empty">${EMPTY}</div>
-    <div class="plane-body">
+    <div id="plane-body" class="plane-body">
       <div id="plane-tables" class="plane-tables" hidden></div>
       <div id="plane-charts" class="plane-charts" hidden>
         <section class="chart-card" id="plane-flaps-card"><h3>FLAP SPEEDS</h3><div id="plane-flaps-chart" class="plane-chart" aria-label="Flap schedule and critical speed"></div></section>
@@ -316,9 +316,10 @@
     if (cooled.length) renderRadiators(cooled);
   }
 
-  // One sheet (Leo, 2026-12-10: five separate tables read as messy): a label column and one column per aircraft of the
-  // same width throughout, the sections as heading rows, so every figure of an aircraft sits under its name. Rows keep
-  // each aircraft's own order: a row only some aircraft have goes after the row it follows in its own list.
+  // Blocks that fill the page (Leo, 2026-12-10: no blank spaces): every section is a table of the same shape, a label
+  // column and one column per aircraft under its name, and the sections and the charts flow together into as many
+  // equal columns as the page holds (CSS columns on #plane-body, balanced), each block as wide as its column. Rows
+  // keep each aircraft's own order: a row only some aircraft have goes after the row it follows in its own list.
   const LABEL_WIDTH = 236, VALUE_WIDTH = 192;
   function cell(row) {
     if (!row) return '—';
@@ -326,21 +327,28 @@
     const text = typeof row.value === 'string' ? escapeText(row.value) : (Array.isArray(row.value) ? row.value.map(number).join(' / ') : number(row.value)) + (row.unit ? ' ' + escapeText(row.unit) : '');
     return text + (row.note ? ` <small>${escapeText(row.note)}</small>` : '');
   }
+  // Where only one column of blocks fits (several aircraft), the charts sit in a row under the tables instead of one
+  // under another, each at least 380 px wide.
+  function arrange() {
+    const body = el('plane-body'), width = +body.dataset.width || 0;
+    body.classList.toggle('single', !!width && body.clientWidth < 2 * width + 40);
+  }
   function renderTables(list) {
-    const titles = [...new Set(list.flatMap(d => d.result.sections.map(s => s.title)))], span = list.length + 1;
-    const body = titles.map(title => {
+    const titles = [...new Set(list.flatMap(d => d.result.sections.map(s => s.title)))], width = LABEL_WIDTH + VALUE_WIDTH * list.length;
+    // The narrowest a block may be; the page takes as many columns of at least this width as fit.
+    el('plane-body').style.columnWidth = width + 'px'; el('plane-body').dataset.width = width;
+    arrange();
+    el('plane-tables').innerHTML = titles.map(title => {
       const sections = list.map(d => d.result.sections.find(s => s.title === title)?.rows || []);
       const labels = [];
       for (const rows of sections) {
         let at = -1;
         for (const r of rows) { const i = labels.indexOf(r.label); if (i >= 0) at = i; else labels.splice(++at, 0, r.label); }
       }
-      return `<tr class="plane-section"><th colspan="${span}" scope="colgroup">${escapeText(title)}</th></tr>` + labels.map(label =>
-        `<tr><td>${escapeText(label)}</td>${sections.map(rows => `<td>${cell(rows.find(r => r.label === label))}</td>`).join('')}</tr>`).join('');
+      return `<section class="plane-block"><table class="plane-sheet" style="min-width:${width}px"><colgroup><col style="width:${LABEL_WIDTH}px">${list.map(() => '<col>').join('')}</colgroup>` +
+        `<thead><tr><th scope="col">${escapeText(title)}</th>${list.map(d => `<th scope="col" style="--entry-color:${d.color}">${escapeText(entryName(d))}</th>`).join('')}</tr></thead><tbody>${labels.map(label =>
+        `<tr><td>${escapeText(label)}</td>${sections.map(rows => `<td>${cell(rows.find(r => r.label === label))}</td>`).join('')}</tr>`).join('')}</tbody></table></section>`;
     }).join('');
-    el('plane-tables').innerHTML = `<table class="plane-sheet" style="width:${LABEL_WIDTH + VALUE_WIDTH * list.length}px"><colgroup><col style="width:${LABEL_WIDTH}px">${
-      list.map(() => `<col style="width:${VALUE_WIDTH}px">`).join('')}</colgroup><thead><tr><th></th>${list.map(d =>
-      `<th scope="col" style="--entry-color:${d.color}">${escapeText(entryName(d))}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table>`;
   }
 
   const axisStyle = {gridcolor: 'rgba(240,240,250,.09)', zeroline: false, tickfont: {size: 12}, separatethousands: true};
@@ -440,6 +448,6 @@
     }
     requestAnimationFrame(resize);
   });
-  new ResizeObserver(() => { if (!root.hidden) resize(); }).observe(el('plane-charts'));
+  new ResizeObserver(() => { if (!root.hidden) { arrange(); resize(); } }).observe(el('plane-body'));
   updateForm(); whenReady();
 })();

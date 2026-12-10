@@ -153,14 +153,16 @@ def mass_figures(chart, entry):
     total, fuel, payload, extra = (float(m[k]) for k in ('mass', 'fuel_mass', 'payload_mass', 'additional_mass_kg'))
     empty = float(scalar(fm_mass.get('EmptyMass'), 0.))
     rest = total - empty - fuel - payload - extra
+    # Whole kilograms where the value is whole, else one decimal (Leo, 2026-12-10: more precision where needed).
+    kg = lambda label, value, **more: figure(label, value, 'kg', 0 if value is None or abs(value - round(value)) < .05 else 1, **more)
     return section('MASS', [
-        figure('Empty', empty, 'kg'),
-        figure('Crew and oil', rest if rest > .5 else None, 'kg'),
-        figure('Fuel', fuel, 'kg', note=f"{chart.config['fuel_percent']:g}%"),
-        figure('Fuel capacity', entry.get('fuel_capacity'), 'kg'),
-        figure('Weapons and ammunition', payload if payload > 0. else None, 'kg'),
-        figure('Additional', extra if extra > 0. else None, 'kg'),
-        figure('Total', total, 'kg'),
+        kg('Empty', empty),
+        kg('Crew and oil', rest if rest > .05 else None),
+        kg('Fuel', fuel, note=f"{chart.config['fuel_percent']:g}%"),
+        kg('Fuel capacity', entry.get('fuel_capacity')),
+        kg('Weapons and ammunition', payload if payload > 0. else None),
+        kg('Additional', extra if extra > 0. else None),
+        kg('Total', total),
         figure('Wing loading', total / area if area > 0. else None, 'kg/m²', 1)])
 
 
@@ -187,18 +189,25 @@ def aerodynamic_figures(chart, entry):
     return section('AERODYNAMICS', [
         figure('Wing area', area, 'm²', 2),
         figure('Wingspan', span, 'm', 2),
-        figure('CL max' + suffix, pair(lambda p: float(p['cyCritH']) * float(p['clKq'])), '', 2),
         figure('Critical AoA' + suffix, pair(lambda p: float(p['aoaCritH'])), '°', 1),
         figure('Instructor AoA' + suffix, pair(lambda p: share * float(p['aoaCritH'])), '°', 1)])
 
 
-def limit_figures(chart, entry, profile):
+def limit_figures(chart, entry, profile, overload):
+    """overload: (load factor where a wing half reaches its critical force, True where a solved turn reaches it) from
+    the EM chart of these settings (wing_overload), or None."""
     from flap_model import destruction_speed
     strength, fm_mass = chart.model['geometry']['strength'], chart.fm['Mass']
     props = chart.fm.get('Instructor') or {}
     gear = scalar(fm_mass.get('GearDestructionIndSpeed'))
+    low, high = (float(v) for v in strength['force'])
     rows = [figure('VNE', float(strength['ias']) * 3.6, 'km/h IAS'),
             figure('Mach limit', float(strength['mach']), '', 2),
+            # The game's limit is one wing half's body-normal force (CritOverload, N), at the set wing sweep.
+            figure('Wing critical force · + / −', [high / 1000., -low / 1000.], 'kN per wing', 1),
+            # The same limit as a load factor at these settings; the negative side by the two forces' ratio.
+            figure('Wing critical overload · + / −', [overload[0], overload[0] * -low / high] if overload and high > 0. else None, 'g', 1,
+                   note=None if not overload or overload[1] else 'beyond full pull'),
             figure('Instructor load limit · + / −', [float(props['loadFactorLimit'][1]), -float(props['loadFactorLimit'][0])]
                    if props.get('limitLoadfactor') and props.get('loadFactorLimit') else None, 'g', 1),
             figure('Gear limit', gear if gear and gear > 0. else None, 'km/h IAS')]
@@ -219,16 +228,17 @@ def level_curve(name, altitude, throttle, pitch, mass, speeds):
 
 
 def sustained_turn(name, altitude, throttle, mass, top_kmh):
-    """(turn rate deg/s, true airspeed km/h) of the best sustained turn on the EM diagram, or None."""
+    """((turn rate deg/s, true airspeed km/h) of the best sustained turn on the EM diagram or None, wing_overload of
+    the same chart or None)."""
     import em_march_chart
     from em_solver import aircraft_settings
     config = settings(dict(aircraft=[name], altitude_m=float(altitude), throttle=throttle / 100., afterburner=throttle > 100.,
                            speed_max_kmh=float(min(4000., max(300., math.ceil(top_kmh / 10.) * 10. + 50.))), **json.loads(mass)))
     # Only the march chart: an aircraft outside it would run the slow sampler.
-    if not em_march_chart.eligible(aircraft_settings(config, name))[0]:return None
+    if not em_march_chart.eligible(aircraft_settings(config, name))[0]:return None, None
     data = em_march_chart.compute(config)
     aircraft = next((a for a in data['aircraft'] if a.get('chart_solver', 'march') == 'march'), None)
-    if aircraft is None or not aircraft.get('columns'):return None
+    if aircraft is None or not aircraft.get('columns'):return None, None
     em_march_chart.enrich(data, aircraft)
     curve = aircraft.get('sustained_curve') or {}
     best = [(y, x) for x, y in zip(curve.get('x', ()), curve.get('y', ())) if x is not None and y is not None]
@@ -236,11 +246,27 @@ def sustained_turn(name, altitude, throttle, mass, top_kmh):
     for column in aircraft['columns']:
         b = column.get('boundary')
         if b and b.get('valid') and b.get('ps_mps') is not None and b['ps_mps'] >= 0.:best.append((float(b['turn_dps']), float(column['speed_kmh'])))
-    return max(best) if best else None
+    return (max(best) if best else None), wing_overload(aircraft)
+
+
+def wing_overload(aircraft):
+    """(load factor, reached) where a wing half reaches its critical force at these settings, from the EM chart's
+    boundary states (each carries wing_load_ratios, the wing halves' body-normal force over CritOverload, as the game's
+    own ratio). reached True: the boundary itself is the wing limit somewhere (ratio 1; the lowest such load factor).
+    Otherwise the pull ends earlier at every speed (Instructor, stick or stall): the state nearest the wing limit is
+    scaled to ratio 1, the wing force growing in proportion to the load factor."""
+    states = [(max(b['wing_load_ratios']), float(b['load_g'])) for b in (c.get('boundary') for c in aircraft['columns'])
+              if b and b.get('wing_load_ratios') and b.get('load_g')]
+    states = [(ratio, load) for ratio, load in states if ratio > 0. and load > 1.]
+    if not states:return None
+    reached = [load / ratio for ratio, load in states if ratio >= .995]
+    if reached:return min(reached), True
+    ratio, load = max(states)
+    return load / ratio, False
 
 
 def performance_figures(name, altitude, throttle, pitch, mass, has_flaps, lock):
-    """(section, best-climb row): top speed, best climb, best sustained turn and stall speed; a row is left out where
+    """(section, best-climb row, wing overload): top speed, best climb, best sustained turn and stall speed; a row is left out where
     its calculation finds nothing. lock: the solver lock, held here only around the EM chart (the level-flight sweeps
     hold it themselves). The best-climb row is the level-flight state the Propulsion table reads, or None."""
     rows = []
@@ -261,8 +287,8 @@ def performance_figures(name, altitude, throttle, pitch, mass, has_flaps, lock):
             best = max(curve, key=lambda r: min(r['ps_mps'], r['speed_kmh'] / 3.6))
             rows.append(figure('Best climb rate', min(best['ps_mps'], best['speed_kmh'] / 3.6), 'm/s', 1, note=f"at {best['ias_kmh']:,.0f} km/h IAS"))
     try:
-        with lock:turn = sustained_turn(name, altitude, throttle, mass, top or 1300.)
-    except (ValueError, KeyError, IndexError):turn = None
+        with lock:turn, overload = sustained_turn(name, altitude, throttle, mass, top or 1300.)
+    except (ValueError, KeyError, IndexError):turn = overload = None
     if turn:rows.append(figure('Best sustained turn', turn[0], '°/s', 1, note=f'at {turn[1]:,.0f} km/h TAS'))
     if curve:
         # Flaps up and fully down whatever the flap setting: the curve above where it is that setting, else a short sweep.
@@ -276,7 +302,7 @@ def performance_figures(name, altitude, throttle, pitch, mass, has_flaps, lock):
             except ValueError:other = []
             stall.append(other[0]['ias_kmh'] if other else None)
         rows.append(figure('Stall speed · clean / full flaps', stall, 'km/h IAS'))
-    return section('PERFORMANCE', rows), best
+    return section('PERFORMANCE', rows), best, overload
 
 
 GEAR_SCAN_M = 1000     # altitude step of the search for supercharger gear changes
@@ -361,7 +387,7 @@ def compute(name, altitude, throttle, pitch=None, mass='{}'):
     if not entry.get('supported'):raise ValueError(entry.get('reason') or 'Aircraft not supported')
     started = time.perf_counter()
     # The level-flight sweeps take the engine page's lock themselves (it is not re-entrant); the rest runs under it here.
-    performance, best = performance_figures(name, altitude, throttle, pitch, mass, bool(entry.get('has_flaps')), LOCK)
+    performance, best, overload = performance_figures(name, altitude, throttle, pitch, mass, bool(entry.get('has_flaps')), LOCK)
     with LOCK:chart = solver(name, altitude, throttle, mass)
     propulsion = propulsion_figures(chart, entry, name, throttle, pitch, mass, best)
     with LOCK:
@@ -371,7 +397,7 @@ def compute(name, altitude, throttle, pitch=None, mass='{}'):
         return dict(aircraft_id=name, name=entry['name'], propulsion=entry['propulsion'], altitude_m=altitude, throttle_percent=throttle,
                     mass_kg=float(chart.mass['mass']),
                     sections=[s for s in (performance, propulsion, mass_figures(chart, entry), aerodynamic_figures(chart, entry),
-                                          limit_figures(chart, entry, profile)) if s['rows']],
+                                          limit_figures(chart, entry, profile, overload)) if s['rows']],
                     flaps=dict(available=bool(profile['available']), limits=limits, detents=detents,
                                ias_per_mach=float(speed_of_sound(altitude)) * 3.6 * ias_factor(altitude)),
                     radiators=radiators(name), elapsed_s=time.perf_counter() - started)
