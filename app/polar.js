@@ -11,7 +11,6 @@
   const root = el('polar-workspace');
   if (!root) return;
   const MAX = 8, MACH = {low: .05, high: 3.5, max: 8, start: [.3, .6, .9]}, ALPHA = {low: -89, high: 89, start: [-10, 30]};
-  const DASHES = ['solid', 'dash', 'dot', 'dashdot', 'longdash', 'longdashdot', '2px,3px', '8px,3px,2px,3px'];
   const EMPTY = '<div class="empty"><span class="empty-glyph">⌁</span><h2>Add an aircraft and press Calculate</h2></div>';
   const ENDS = {'positive stall': 'Positive stall', 'negative stall': 'Negative stall', 'elevator limit': 'Elevator limit', 'flaps retract': 'Flaps retract'};
   const PART_NAMES = {wing: 'Wing', fuselage: 'Fuselage', horizontal_tail: 'Horizontal tail', vertical_tail: 'Vertical tail', gear: 'Landing gear',
@@ -62,7 +61,7 @@
       <div class="divider"></div>
       <div class="apply-settings"><button id="polar-apply-all" type="button">Apply these settings to all added aircraft</button><span id="polar-apply-status" class="hint" role="status" aria-live="polite"></span></div></div></dialog>`;
 
-  let entries = [], nextEntry = 1, results = new Map(), running = false, shown = null, editing = null, machs = [...MACH.start];
+  let entries = [], nextEntry = 1, results = new Map(), running = false, shown = null, editing = null, machs = [...MACH.start], notes = [], measure = null;
   const catalog = () => (typeof state !== 'undefined' && state.meta) ? state.meta.aircraft : null;
   const showError = text => { el('polar-error').textContent = text; el('polar-error').hidden = !text; };
   const aircraftOf = entry => metaOf(entry.version)?.aircraft?.[entry.aircraft_id] ?? catalog()?.[entry.aircraft_id];
@@ -341,20 +340,22 @@
       chart.innerHTML = EMPTY; el('polar-inspector').hidden = true; return;
     }
     // Polar: CL up against CD across (the convention); or either coefficient against the angle of attack.
-    const view = checked('polar-axes'), traces = [], missing = [];
+    const view = checked('polar-axes'), traces = [], missing = [], listed = new Set();
     for (const d of list) {
       const A = column(d, 'alpha_deg'), L = column(d, 'cl'), D = column(d, 'cd'), E = column(d, 'elevator_deg');
       d.curves.forEach(curve => {
-        const dash = DASHES[shown.machs.indexOf(shown.machs.find(m => Math.abs(m - curve.mach) < 1e-9)) % DASHES.length];
-        const name = `${entryName(d)} · ${machText(curve.mach)}`, group = `${d.entry.id}-${curve.mach}`;
+        // Every curve a solid line in the aircraft's colour, its Mach number written at its end (Leo, 2026-12-10); one
+        // legend row per aircraft, which shows or hides all of its curves.
+        const name = `${entryName(d)} · ${machText(curve.mach)}`;
         if (!curve.segments.length) { missing.push(`${name}: ${(curve.unavailable || 'no trimmed state').toLowerCase()}`); return; }
         curve.segments.forEach((segment, n) => {
           const rows = segment.rows, last = rows.length - 1;
           const end = i => ENDS[i === 0 ? segment.start : i === last ? segment.end : ''] || '';
-          traces.push({type: 'scatter', mode: 'lines', x: rows.map(r => r[view === 'polar' ? D : A]), y: rows.map(r => r[view === 'cd' ? D : L]), name, legendgroup: group, showlegend: n === 0,
-            meta: {entry: d.entry.id, mach: curve.mach, segment: n}, line: {color: d.color, width: 2.4, dash}, hoverlabel: {bordercolor: d.color},
+          traces.push({type: 'scatter', mode: 'lines', x: rows.map(r => r[view === 'polar' ? D : A]), y: rows.map(r => r[view === 'cd' ? D : L]), name: entryName(d), legendgroup: d.entry.id, showlegend: !listed.has(d.entry.id),
+            meta: {entry: d.entry.id, mach: curve.mach, segment: n, label: name, text: machText(curve.mach)}, line: {color: d.color, width: 2.4}, hoverlabel: {bordercolor: d.color},
             customdata: rows.map((r, i) => [r[A], r[L], r[D], r[L] / r[D], r[E], end(i) ? '<br>' + end(i) : '']),
             hovertemplate: 'α %{customdata[0]:.2f}°<br>CL %{customdata[1]:.3f}<br>CD %{customdata[2]:.4f}<br>L/D %{customdata[3]:.2f}<br>Elevator %{customdata[4]:.1f}°%{customdata[5]}<extra>' + escapeText(name) + '</extra>'});
+          listed.add(d.entry.id);
         });
       });
     }
@@ -362,28 +363,98 @@
     const title = text => ({text, standoff: 8, font: {size: 13}});
     const lift = {...axisStyle, title: title('Lift coefficient CL')}, drag = {...axisStyle, title: title('Drag coefficient CD'), rangemode: 'tozero'}, angle = {...axisStyle, title: title('Angle of attack (°)')};
     const layout = {paper_bgcolor: '#000', plot_bgcolor: '#000', font: {family: 'WTSymbols, D-DIN, Bahnschrift, DIN Alternate, Segoe UI, sans-serif', color: '#b9b9c4', size: 12},
-      margin: {l: 64, r: 22, t: Math.max(40, Math.ceil(traces.filter(t => t.showlegend).length / 2) * 22), b: 54}, hovermode: 'closest',
+      margin: {l: 64, r: 52, t: Math.max(40, Math.ceil(traces.filter(t => t.showlegend).length / 2) * 22), b: 54}, hovermode: 'closest',
       hoverlabel: {bgcolor: '#0c0c0f', bordercolor: 'rgba(240,240,250,.35)', font: {color: '#f4f4fc', size: 12}},
       xaxis: view === 'polar' ? drag : angle, yaxis: view === 'cd' ? drag : lift,
       legend: {orientation: 'h', x: 0, y: 1.02, yanchor: 'bottom', font: {size: 12}, bgcolor: 'rgba(0,0,0,0)', itemdoubleclick: false},
       uirevision: `${view}-${JSON.stringify(shown.range)}`, dragmode: 'pan', modebar: {bgcolor: 'rgba(0,0,0,0)', color: '#8a8a96', activecolor: '#f0f0fa'}};
+    notes = [];
     if (missing.length) {
       // Curves with nothing to draw, named below the x axis title.
-      layout.annotations = [{xref: 'paper', yref: 'paper', x: 0, y: 0, xanchor: 'left', yanchor: 'top', yshift: -46, showarrow: false, align: 'left',
+      notes = [{xref: 'paper', yref: 'paper', x: 0, y: 0, xanchor: 'left', yanchor: 'top', yshift: -46, showarrow: false, align: 'left',
         font: {size: 12, color: '#8a8a96'}, text: missing.map(escapeText).join('<br>')}];
       layout.margin.b += 18 * missing.length;
     }
+    // The labels in place keep their spots until the new ones are found (no flicker on a redraw).
+    layout.annotations = [...notes, ...(chart.layout?.uirevision === layout.uirevision ? chart.layout.annotations || [] : []).filter(a => a.xref === 'x')];
     if (!chart.classList.contains('js-plotly-plot')) chart.innerHTML = '';
     Plotly.react(chart, traces, layout, {responsive: true, displaylogo: false, scrollZoom: true, modeBarButtonsToRemove: ['select2d', 'lasso2d'],
       toImageButtonOptions: {format: 'png', scale: 2, filename: 'WT-polar-' + list.map(d => d.entry.aircraft_id).join('-vs-')},
       modeBarButtonsToAdd: [{name: 'Download data (CSV)', icon: DATA_ICONS.csv, click: () => download('csv')},
-                            {name: 'Download data (JSON)', icon: DATA_ICONS.json, click: () => download('json')}]});
-    chart.removeAllListeners?.('plotly_click');
+                            {name: 'Download data (JSON)', icon: DATA_ICONS.json, click: () => download('json')}]}).then(placeLabels);
+    for (const name of ['plotly_click', 'plotly_relayout', 'plotly_restyle']) chart.removeAllListeners?.(name);
+    // Zoom, pan, a resize or a legend click moves or hides curves: the labels follow.
+    chart.on('plotly_relayout', event => { if (!Object.keys(event || {}).every(k => k.startsWith('annotations'))) placeLabels(); });
+    chart.on('plotly_restyle', placeLabels);
     chart.on('plotly_click', event => {
       const p = event.points?.[0], meta = p?.data.meta; if (!meta) return;
       const d = list.find(item => item.entry.id === meta.entry), curve = d?.curves.find(c => c.mach === meta.mach);
       const row = curve?.segments[meta.segment]?.rows[p.pointNumber]; if (row) inspect(d, curve, row);
     });
+  }
+
+  // Mach labels (Leo, 2026-12-10: solid lines, the Mach number at each curve's end): each curve's label sits at its last
+  // point in view (the high angle of attack end), on the side where it covers no curve and no other label; where every
+  // side covers something, the side that covers least. Worked out in screen pixels, so it is redone after a zoom or pan.
+  function placeLabels() {
+    const chart = el('polar-chart'), full = chart._fullLayout;
+    if (!full?.xaxis || !chart.data?.length) return;
+    const xa = full.xaxis, ya = full.yaxis, W = xa._length, H = ya._length, right = W + full._size.r - 2;
+    measure ||= document.createElement('canvas').getContext('2d');
+    measure.font = `12px ${full.font.family}`;
+    const visible = chart.data.map((t, i) => chart._fullData.find(f => f.index === i)?.visible === true);
+    const lines = chart.data.map((t, i) => visible[i] ? t.x.map((x, k) => [xa.c2p(x), ya.c2p(t.y[k])]) : []);
+    // Whether a line passes through the box (a, b)-(c, d): Liang-Barsky on each of its pieces near the box.
+    const crosses = (line, a, b, c, d) => {
+      for (let k = 1; k < line.length; k++) {
+        const [x0, y0] = line[k - 1], [x1, y1] = line[k];
+        if (Math.max(x0, x1) < a || Math.min(x0, x1) > c || Math.max(y0, y1) < b || Math.min(y0, y1) > d) continue;
+        let t0 = 0, t1 = 1, inside = true;
+        for (const [p, q] of [[x0 - x1, x0 - a], [x1 - x0, c - x0], [y0 - y1, y0 - b], [y1 - y0, d - y0]]) {
+          if (p === 0) { if (q < 0) { inside = false; break; } continue; }
+          const r = q / p;
+          if (p < 0) { if (r > t1) { inside = false; break; } t0 = Math.max(t0, r); } else { if (r < t0) { inside = false; break; } t1 = Math.min(t1, r); }
+        }
+        if (inside) return true;
+      }
+      return false;
+    };
+    // One label per curve (aircraft and Mach number): at the last point in view of its highest piece.
+    const curves = new Map();
+    chart.data.forEach((t, i) => { if (visible[i]) curves.set(`${t.meta.entry}|${t.meta.mach}`, i); });
+    const placed = [], labels = [];
+    // dx, dy from the point to the label's nearest edge or corner, in pixels (y down).
+    const SIDES = [[7, 0], [7, -10], [7, 10], [0, -11], [0, 11], [-7, -10], [-7, 10], [-7, 0], [16, 0], [16, -16], [16, 16], [0, -22], [0, 22]];
+    for (const i of curves.values()) {
+      const t = chart.data[i], line = lines[i];
+      let k = line.length - 1;
+      while (k >= 0 && !(line[k][0] >= 0 && line[k][0] <= W && line[k][1] >= 0 && line[k][1] <= H)) k--;
+      if (k < 0) continue;
+      const w = measure.measureText(t.meta.text).width + 6, h = 20;
+      // Where the end is crowded the label steps back along its curve, about two label heights at a time.
+      const anchors = [k];
+      for (let j = k - 1, run = 0; j >= 0 && anchors.length < 8; j--) {
+        run += Math.hypot(line[j][0] - line[j + 1][0], line[j][1] - line[j + 1][1]);
+        if (run >= 28 && line[j][0] >= 0 && line[j][0] <= W && line[j][1] >= 0 && line[j][1] <= H) { anchors.push(j); run = 0; }
+      }
+      let best = null;
+      search: for (const [step, j] of anchors.entries()) {
+        const [x, y] = line[j];
+        for (const [dx, dy] of SIDES) {
+          const a = dx > 0 ? x + dx : dx < 0 ? x + dx - w : x - w / 2, b = dy > 0 ? y + dy : dy < 0 ? y + dy - h : y - h / 2, c = a + w, d = b + h;
+          // Covering another label is worst, leaving the chart next, then each curve under the label; the end is preferred.
+          const cost = placed.filter(p => a < p[2] + 2 && c > p[0] - 2 && b < p[3] + 1 && d > p[1] - 1).length * 1000 + (a < 0 || c > right || b < 0 || d > H ? 300 : 0) +
+            lines.filter(other => other.length && crosses(other, a - 1, b - 1, c + 1, d + 1)).length * 10 + step;
+          if (!best || cost < best.cost) best = {cost, dx, dy, j, box: [a, b, c, d]};
+          if (cost === step) break search;
+        }
+      }
+      placed.push(best.box);
+      k = best.j;
+      labels.push({xref: 'x', yref: 'y', x: t.x[k], y: t.y[k], text: t.meta.text, showarrow: false, xshift: best.dx, yshift: -best.dy,
+        xanchor: best.dx > 0 ? 'left' : best.dx < 0 ? 'right' : 'center', yanchor: best.dy > 0 ? 'top' : best.dy < 0 ? 'bottom' : 'middle', font: {size: 12, color: t.line.color}});
+    }
+    Plotly.relayout(chart, {annotations: [...notes, ...labels]});
   }
 
   // ---- Details of a clicked point -------------------------------------------------------
