@@ -221,12 +221,92 @@ def limit_figures(chart, entry, profile, overload):
     return section('LIMITS', rows)
 
 
-def level_curve(name, altitude, throttle, pitch, mass, speeds):
-    """The solved rows of the engine page's 1 g level-flight sweep over true airspeed (its refinement follows SEP).
-    pitch: the manual propeller setting in percent, or None for automatic control (as the engine page asks)."""
-    from engine_performance import compute as engine_sweep
-    result = engine_sweep(name, float(altitude), 300., float(throttle), pitch, None, 'speed', True, mass, None, speeds, 'sep')
-    return [r for r in result['modes'][0]['speed'] if r.get('solved') and r.get('ps_mps') is not None]
+LEVEL_STEP = {True: 10., False: 20.}   # km/h between the first level-flight states: propeller aircraft, jets
+LEVEL_EDGE = .5     # km/h: where level flight begins and ends
+LEVEL_MISSES = 3    # unsolved states in a row that end the search on one side (a state that fails costs 10 to 30 solved ones)
+LEVEL_CLIMB = 1.    # km/h: the best climb speed
+
+
+def level_flight(name, altitude, throttle, pitch, mass, speeds, ends_only=False):
+    """What the tables read from 1 g level flight over true airspeed: dict(slow, fast: the states where level flight
+    begins and ends, top: the top speed in km/h or None, limited: the top speed is the speed limit, best: the best
+    climb state), or None where there is no level flight. ends_only: slow and fast alone.
+
+    The states are the engine page's level-flight states (the same point solve in the compiled engine, seeded from the
+    nearest solved one, the same more-thrust rule, kept in the same store), but only those the figures need (Leo,
+    2026-12-10: faster): one every LEVEL_STEP outward from a state that converges cold, each side until LEVEL_MISSES
+    in a row find no level flight, then the two ends closed in on to LEVEL_EDGE, SEP 0 closed in on from
+    its two sides, and the best climb from the best state outward by halved steps down to LEVEL_CLIMB. The engine
+    page's whole curve has a state every 2 km/h (5 for jets): about 5 times the solves."""
+    import engine_performance as ep
+    altitude, throttle = float(altitude), float(throttle)
+    _, prop = ep.admitted(name, throttle, pitch)
+    spec = (name, throttle, pitch, mass, True, None)
+    good = lambda r:bool(r.get('solved')) and r.get('ps_mps') is not None
+    climb = lambda r:min(r['ps_mps'], r['speed_kmh'] / 3.6)
+    with ep.LOCK:
+        low, high = ep.within_limit(ep.solver(name, altitude, throttle, pitch, mass), speeds)
+        if prop:low = max(low, 5.)   # a propeller needs inflow
+        if high <= low:return None
+        n = max(1, math.ceil((high - low) / LEVEL_STEP[prop] - 1e-9))
+        xs = [low + (high - low) * i / n for i in range(n + 1)]
+        at = ep.sweep_at(spec, 'speed', altitude, ep.points(spec[:5] + ('speed', altitude)))
+        # Outward from a state that converges cold, each side until LEVEL_MISSES states in a row have no level flight.
+        rows = [None] * len(xs)
+        for start in ep.starts('speed', prop):
+            first = min(range(len(xs)), key=lambda i:abs(xs[i] - start))
+            if rows[first] is None:rows[first] = at(xs[first])
+            if good(rows[first]):break
+        else:rows = None
+        if rows is None:rows = ep.march(xs, at, ep.starts('speed', prop), ep.blank('speed', altitude))   # the engine page's own search
+        else:
+            for side in (range(first + 1, len(xs)), range(first - 1, -1, -1)):
+                misses = 0
+                for i in side:
+                    if misses >= LEVEL_MISSES:break
+                    if rows[i] is None:rows[i] = at(xs[i])
+                    misses = 0 if good(rows[i]) else misses + 1
+            rows = [r if r is not None else dict(altitude_m=altitude, speed_kmh=x, solved=False) for r, x in zip(rows, xs)]
+        if prop and ep.FAST_LEVEL:rows = ep.settle_level(rows, at, ep.PLACE['speed'])
+        solved = [i for i, r in enumerate(rows) if good(r)]
+        if not solved:return None
+        def end(row, outside):
+            """The last level state towards an unsolved speed."""
+            inside = row['speed_kmh']
+            while abs(outside - inside) > LEVEL_EDGE:
+                middle = .5 * (inside + outside)
+                here = at(middle)
+                if good(here):inside, row = middle, here
+                else:outside = middle
+            return row
+        curve = [rows[i] for i in solved]
+        if solved[0] > 0:curve[0] = end(curve[0], xs[solved[0] - 1])
+        if solved[-1] < len(rows) - 1:
+            fast = end(curve[-1], xs[solved[-1] + 1])
+            if fast is not curve[-1]:curve.append(fast)
+        out = dict(slow=curve[0], fast=curve[-1], top=None, limited=False, best=None)
+        climbing = [i for i, r in enumerate(curve) if r['ps_mps'] >= 0.]
+        if ends_only or not climbing:return out
+        i = climbing[-1]
+        if i + 1 < len(curve):
+            a, b = curve[i], curve[i + 1]
+            for _ in range(4):
+                width = b['speed_kmh'] - a['speed_kmh']
+                if width <= .02 or a['ps_mps'] - b['ps_mps'] <= 0.:break
+                x = a['speed_kmh'] + min(.95, max(.05, a['ps_mps'] / (a['ps_mps'] - b['ps_mps']))) * width
+                here = at(x)
+                if not good(here):break
+                if here['ps_mps'] >= 0.:a = here
+                else:b = here
+            out['top'] = a['speed_kmh'] + (b['speed_kmh'] - a['speed_kmh']) * a['ps_mps'] / (a['ps_mps'] - b['ps_mps'])
+        else:out.update(top=curve[i]['speed_kmh'], limited=True)
+        best, reach = max(curve, key=climb), .5 * LEVEL_STEP[prop]
+        while reach >= LEVEL_CLIMB:
+            beside = [at(x) for x in (best['speed_kmh'] - reach, best['speed_kmh'] + reach) if curve[0]['speed_kmh'] <= x <= curve[-1]['speed_kmh']]
+            best = max([best] + [r for r in beside if good(r)], key=climb)
+            reach *= .5
+        out['best'] = best
+        return out
 
 
 def sustained_turn(name, altitude, throttle, mass, top_kmh):
@@ -235,7 +315,10 @@ def sustained_turn(name, altitude, throttle, mass, top_kmh):
     import em_march_chart
     from em_solver import aircraft_settings
     config = settings(dict(aircraft=[name], altitude_m=float(altitude), throttle=throttle / 100., afterburner=throttle > 100.,
-                           speed_max_kmh=float(min(4000., max(300., math.ceil(top_kmh / 10.) * 10. + 50.))), **json.loads(mass)))
+                           speed_max_kmh=float(min(4000., max(300., math.ceil(top_kmh / 10.) * 10. + 50.))),
+                           # Only what the figures read: the boundary and the SEP 0 line (the other contour levels and
+                           # the fine drawing surface are the EM page's), at the EM page's tolerance.
+                           sep_contour_levels_mps=[0.], surface_resolution=201, **json.loads(mass)))
     # Only the march chart: an aircraft outside it would run the slow sampler.
     if not em_march_chart.eligible(aircraft_settings(config, name))[0]:return None, None
     data = em_march_chart.compute(config)
@@ -272,42 +355,32 @@ def performance_figures(name, altitude, throttle, pitch, mass, has_flaps, lock):
     its calculation finds nothing. lock: the solver lock, held here only around the EM chart (the level-flight sweeps
     hold it themselves). The best-climb row is the level-flight state the Propulsion table reads, or None."""
     rows = []
-    try:curve = level_curve(name, altitude, throttle, pitch, mass, (0., 4000.))
-    except ValueError:curve = []
+    try:level = level_flight(name, altitude, throttle, pitch, mass, (0., 4000.))
+    except ValueError:level = None
     top = best = None
-    if curve:
-        climbing = [i for i, r in enumerate(curve) if r['ps_mps'] >= 0.]
-        if climbing:
-            i = climbing[-1]
-            if i + 1 < len(curve):
-                a, b = curve[i], curve[i + 1]
-                top = a['speed_kmh'] + (b['speed_kmh'] - a['speed_kmh']) * a['ps_mps'] / (a['ps_mps'] - b['ps_mps'])
-                rows.append(figure('Top speed', top, 'km/h TAS'))
-            else:
-                top = curve[i]['speed_kmh']
-                rows.append(figure('Top speed', top, 'km/h TAS', note='speed limit'))
-            best = max(curve, key=lambda r: min(r['ps_mps'], r['speed_kmh'] / 3.6))
-            rows.append(figure('Best climb rate', min(best['ps_mps'], best['speed_kmh'] / 3.6), 'm/s', 1, note=f"at {best['ias_kmh']:,.0f} km/h IAS"))
+    if level and level['top'] is not None:
+        top, best = level['top'], level['best']
+        rows.append(figure('Top speed', top, 'km/h TAS', note='speed limit' if level['limited'] else None))
+        rows.append(figure('Best climb rate', min(best['ps_mps'], best['speed_kmh'] / 3.6), 'm/s', 1, note=f"at {best['ias_kmh']:,.0f} km/h IAS"))
     try:
         with lock:turn, overload = sustained_turn(name, altitude, throttle, mass, top or 1300.)
     except (ValueError, KeyError, IndexError):turn = overload = None
     if turn:rows.append(figure('Best sustained turn', turn[0], '°/s', 1, note=f'at {turn[1]:,.0f} km/h TAS'))
-    if curve:
-        # Flaps up and fully down whatever the flap setting: the curve above where it is that setting, else a short sweep.
+    if level:
+        # Flaps up and fully down whatever the flap setting: the states above where it is that setting, else a short search.
         selected, stall = float(json.loads(mass).get('flaps_percent', 0.)), []
         for flaps in (0., 100.) if has_flaps else (0.,):
             if flaps == selected:
-                stall.append(curve[0]['ias_kmh'])
+                stall.append(level['slow']['ias_kmh'])
                 continue
-            try:other = level_curve(name, altitude, throttle, pitch, json.dumps(dict(json.loads(mass), flaps_percent=flaps), sort_keys=True),
-                                    (0., math.ceil(curve[0]['speed_kmh'] * 1.3 + 30.)))
-            except ValueError:other = []
-            stall.append(other[0]['ias_kmh'] if other else None)
+            try:other = level_flight(name, altitude, throttle, pitch, json.dumps(dict(json.loads(mass), flaps_percent=flaps), sort_keys=True),
+                                     (0., math.ceil(level['slow']['speed_kmh'] * 1.3 + 30.)), ends_only=True)
+            except ValueError:other = None
+            stall.append(other['slow']['ias_kmh'] if other else None)
         rows.append(figure('Stall speed · clean / full flaps', stall, 'km/h IAS'))
     return section('PERFORMANCE', rows), best, overload
 
 
-GEAR_EXACT_M = 10      # a gear change is placed within this many metres
 GEAR_TOP_M = 15000
 
 
@@ -315,7 +388,7 @@ GEAR_COARSE_M = 1000   # altitude step of the first pass of the gear switch curv
 GEAR_FINE_M = 200      # altitude step where a switch lies
 GEAR_SPEED_KMH = 25    # true-airspeed step a row is first read at; a switch is then placed within 1 km/h
 GEAR_LOW_IAS = 100.    # the curves start at the stall speed, or here where that is not known
-GEAR_END_M = 25        # the switch at the slowest speed is placed within this many metres
+GEAR_END_M = 50        # the switch at the slowest speed is placed within this many metres
 GEAR_TOP_TAS = 800     # and end at the VNE or this true airspeed (the engine page's settled rows reach it)
 
 
@@ -338,14 +411,34 @@ def gear_curves(name, throttle, pitch, mass, stages, low_ias_kmh, vne_ias_kmh):
     Altitudes every GEAR_COARSE_M up to the one where the last gear is in use at every speed, every GEAR_FINE_M
     between two of them that differ, and the switch at the slowest speed; nothing between the points is solved (the
     page joins them with straight lines and hovers the points only)."""
-    from engine_performance import point
+    import engine_performance as ep
+    throttle = float(throttle)
+    entry, _ = ep.admitted(name, throttle, pitch)
+    levers, kept = [], {}
+    def reader(height):
+        """gear(tas) of an altitude's settled row: the compiled loop's states read as the engine page reads a clicked
+        point (`engine_performance._row_point`), without that call's set-up at every reading; through the page's own
+        point call where the compiled loop is not available."""
+        if height not in kept:
+            with ep.LOCK:
+                try:at = ep._exact_row(name, entry, throttle, pitch, mass, int(height), 5, GEAR_TOP_TAS)
+                except (ValueError, ArithmeticError):at = None
+                if at is not None and not levers:levers.append(ep.mixture_levers(at.view))
+            def gear(tas):
+                if at is not None:   # the settled row's own state there, or none
+                    with ep.LOCK:
+                        try:r = ep._full_row(at, int(height), int(tas), None, levers[0])
+                        except (ValueError, ArithmeticError):return None
+                else:
+                    try:r = ep.point(name, float(height), float(tas), throttle, pitch, None, 'speed', False, mass)
+                    except ValueError:return None
+                return max(r['gear']) if r and r.get('solved') and r.get('gear') else None
+            if len(kept) > 8:kept.clear()   # the engine page keeps 8 rows
+            kept[height] = gear
+        return kept[height]
     def row(height):
-        factor = ias_factor(float(height))
+        factor, gear = ias_factor(float(height)), reader(height)
         low, high = math.ceil(low_ias_kmh / factor), min(GEAR_TOP_TAS, math.floor(vne_ias_kmh / factor))
-        def gear(tas):
-            try:r = point(name, float(height), float(tas), float(throttle), pitch, None, 'speed', False, mass)
-            except ValueError:return None
-            return max(r['gear']) if r and r.get('solved') and r.get('gear') else None
         read = [(tas, gear(tas)) for tas in sorted({*range(low, high + 1, GEAR_SPEED_KMH), high})] if high > low else []
         read = [(tas, g) for tas, g in read if g is not None]
         # A gear's switch is where the row first leaves it for a lower gear, going up in speed from the gear in use at
@@ -383,46 +476,37 @@ def gear_curves(name, throttle, pitch, mass, stages, low_ias_kmh, vne_ias_kmh):
     for height in sorted(rows):
         for gear, ias in rows[height][1]:curves.setdefault(gear, []).append((ias, float(height)))
     out = [dict(gear=gear, ias_kmh=[i for i, _ in points], altitude_m=[h for _, h in points]) for gear, points in sorted(curves.items())]
-    # Each curve starts at the slowest speed: its switch there lies below the lowest altitude step that holds one.
+    # Each curve starts at the slowest speed: its switch there lies within one step below the lowest altitude that
+    # holds one, and is placed within GEAR_END_M.
     for curve in out:
         if curve['ias_kmh'][0] <= low_ias_kmh + 1.:continue
-        start = gear_changes(name, throttle, pitch, mass, low_ias_kmh, [curve], GEAR_END_M)
-        if start and start[0][1] < curve['altitude_m'][0]:
-            curve['ias_kmh'].insert(0, float(low_ias_kmh));curve['altitude_m'].insert(0, start[0][1])
-    return out
-
-
-def gear_changes(name, throttle, pitch, mass, ias_kmh, curves, exact=GEAR_EXACT_M):
-    """[(gear number, altitude in m where it takes over)] along a climb at this IAS and throttle: the engine page's
-    engine state (nose on the flight path, automatic gear selection) at whole metres and whole km/h of true airspeed.
-    Each gear's switch is looked for between the two points of its curve (gear_curves) that this IAS lies between and
-    placed within `exact` metres (beyond the curve's ends: within one altitude step of its end point)."""
-    from engine_performance import point
-    def gears(height):
-        tas = round(ias_kmh / ias_factor(float(height)))
-        try:row = point(name, float(height), float(tas), float(throttle), pitch, None, 'speed', False, mass)
-        except ValueError:return None
-        return max(row['gear']) if row and row.get('solved') and row.get('gear') else None
-    out = []
-    for curve in curves:
-        points = list(zip(curve['ias_kmh'], curve['altitude_m']))
-        span = next(((p, q) for p, q in zip(points, points[1:]) if min(p[0], q[0]) <= ias_kmh <= max(p[0], q[0])), None)
-        if span is not None:a, b = sorted((int(span[0][1]), int(span[1][1])))
-        # Slower than the curve's first point or faster than its last: within one altitude step beyond that point.
-        elif ias_kmh < points[0][0]:a, b = max(0, int(points[0][1]) - GEAR_FINE_M), int(points[0][1])
-        else:a, b = int(points[-1][1]), int(points[-1][1]) + GEAR_FINE_M
-        below, above = gears(a), gears(b)
-        # The curve's own points are within 1 km/h of the switch: one step out where a reading falls on the other side.
-        if below is not None and below >= curve['gear']:a = max(0, a - GEAR_FINE_M);below = gears(a)
-        if above is not None and above < curve['gear']:b += GEAR_FINE_M;above = gears(b)
-        if below is None or above is None or not below < curve['gear'] <= above:continue
-        while b - a > exact:
+        b = int(curve['altitude_m'][0]);a = max(0, b - GEAR_FINE_M)
+        at = lambda height:reader(height)(round(low_ias_kmh / ias_factor(float(height))))
+        below = at(a)
+        if below is None or below >= curve['gear']:continue
+        while b - a > GEAR_END_M:
             middle = (a + b) // 2
-            here = gears(middle)
+            here = at(middle)
             if here is None:break
             if here < curve['gear']:a = middle
             else:b = middle
-        out.append((curve['gear'], float(b)))
+        if b - a <= GEAR_END_M and .5 * (a + b) < curve['altitude_m'][0]:
+            curve['ias_kmh'].insert(0, float(low_ias_kmh));curve['altitude_m'].insert(0, .5 * (a + b))
+    return out
+
+
+def gear_changes(curves, ias_kmh):
+    """[(gear number, altitude in m where it takes over)] along a climb at this IAS: read from the gear switch curves
+    (gear_curves), along the straight line between the two solved points this IAS lies between, to 10 m (the switch
+    itself is not sharper: near it the settled states hold short bands of the other gear). A gear whose curve does not
+    reach this IAS is left out."""
+    out = []
+    for curve in curves:
+        points = list(zip(curve['ias_kmh'], curve['altitude_m']))
+        span = next(((p, q) for p, q in zip(points, points[1:]) if p[0] <= ias_kmh <= q[0] and q[0] > p[0]), None)
+        if span is None:continue
+        (i0, h0), (i1, h1) = span
+        out.append((curve['gear'], round((h0 + (h1 - h0) * (ias_kmh - i0) / (i1 - i0)) / 10.) * 10.))
     return out
 
 
@@ -436,9 +520,7 @@ def propulsion_figures(chart, entry, name, throttle, pitch, mass, best, curves):
     if thrust is not None:rows += [figure('Thrust', thrust, 'kgf'), figure('Thrust / weight', thrust / total, '', 2)]
     if entry['propulsion'] in PROPS and power:
         rows += [figure('Power', power, 'hp'), figure('Power / weight', power / total, 'hp/kg', 3)]
-        try:changes = gear_changes(name, throttle, pitch, mass, best['ias_kmh'], curves)
-        except (ValueError, KeyError, IndexError):changes = []
-        for gear, height in changes:rows.append(figure(f'Supercharger gear {gear} from', height, 'm'))
+        for gear, height in gear_changes(curves, best['ias_kmh']):rows.append(figure(f'Supercharger gear {gear} from', height, 'm'))
     return section('PROPULSION AT BEST CLIMB SPEED', rows)
 
 
@@ -489,7 +571,7 @@ def compute(name, altitude, throttle, pitch=None, mass='{}'):
                                           limit_figures(chart, entry, profile, overload)) if s['rows']],
                     flaps=dict(available=bool(profile['available']), limits=limits, detents=detents,
                                ias_per_mach=float(speed_of_sound(altitude)) * 3.6 * ias_factor(altitude)),
-                    gears=gears, radiators=radiators(name), elapsed_s=time.perf_counter() - started)
+                    gears=gears, radiators=radiators(name) if entry['propulsion'] in PROPS else None, elapsed_s=time.perf_counter() - started)
 
 
 def request(body):
