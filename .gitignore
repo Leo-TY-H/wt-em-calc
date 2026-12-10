@@ -36,6 +36,10 @@
 !/app/config.js
 !/app/engine.css
 !/app/engine.js
+!/app/polar.css
+!/app/polar.js
+!/app/plane.css
+!/app/plane.js
 !/app/versions.js
 !/app/versions.css
 !/app/engagement-research.css
@@ -187,7 +191,14 @@
 !/scripts/em_uncorrected.py
 !/scripts/em_workers.py
 !/scripts/engine_performance.py
+!/scripts/drag_polar.py
 !/scripts/engine_surface.py
+!/scripts/plane_info.py
+!/scripts/engine_ratings.py
+!/scripts/thermal_core.py
+!/scripts/thermal_counters.py
+!/scripts/thermal_properties.py
+!/scripts/thermal_validated.py
 !/scripts/engine_commands.py
 !/scripts/engine_supply.py
 !/scripts/flap_model.py

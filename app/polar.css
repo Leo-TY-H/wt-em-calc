@@ -1,0 +1,13 @@
+/* Drag polar page: the engine page's layout; styles.css shares its sidebar, list and unboxed chart rules. */
+#polar-picker{min-width:0;margin:0 0 6px}
+#polar-selected{width:100%;margin:10px 0 4px}
+#polar-workspace .sidebar-actions .hint{margin:0 0 8px;color:#f08070}
+#polar-workspace .sidebar>form>.eyebrow{display:block;margin:18px 0 12px}
+/* Settings popup: styles.css's .entry-dialog, as on the EM page. */
+#polar-dialog{overflow-x:hidden}
+#polar-manual-field{margin:14px 0}#polar-manual-settings{padding-top:4px}
+#polar-dialog .check-row{margin:8px 0;font-size:12px;align-items:center;cursor:pointer}
+#polar-dialog input:disabled{opacity:.45}
+#polar-loadout-detail{display:block;margin-top:3px;color:var(--muted);font-size:11px;line-height:1.5}
+#polar-chart{height:max(520px,calc(100vh - var(--header) - 36px));width:100%}
+@media(max-width:760px){#polar-chart{height:440px}}

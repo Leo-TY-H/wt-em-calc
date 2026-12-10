@@ -1407,7 +1407,11 @@ document.querySelectorAll('[data-export]').forEach(a=>a.addEventListener('click'
     group.addEventListener('mouseenter',()=>{if(hover.matches){closeAll(group);set(group,true);}});
     group.addEventListener('mouseleave',()=>{if(hover.matches)set(group,false);});
     // With a mouse the menu is already open under the pointer; a tap toggles it.
-    top.addEventListener('click',()=>{const open=hover.matches||!group.classList.contains('open');closeAll(group);set(group,open);});
+    top.addEventListener('click',()=>{const open=hover.matches||!group.classList.contains('open');closeAll(group);set(group,open);
+      // With a mouse the group's name also opens its default tool (Leo, 2026-12-10: Plane info under Flight Model
+      // Calculator). A tap only opens the menu, where that tool is listed first.
+      const first=group.querySelector('.nav-item[data-default]');
+      if(hover.matches&&first&&first.getAttribute('aria-current')!=='page')first.click();});
     for(const item of items)item.addEventListener('click',()=>set(group,false));
     group.addEventListener('keydown',event=>{
       const at=items.indexOf(document.activeElement);

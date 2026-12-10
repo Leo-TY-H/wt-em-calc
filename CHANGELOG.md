@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026.12.10.2
+
+- **New Plane info page.** One sheet per aircraft, side by side for several: top speed, best climb, best sustained turn and stall speed, thrust and power at the best climb speed, masses, wing and angle-of-attack figures, and the limits (VNE, Mach, wing critical force and overload, gear, flaps). Every figure follows the aircraft settings popup.
+- Charts under the sheet: flap speed limits with each aircraft's own flap settings marked, the altitude where each supercharger gear takes over against indicated airspeed, and the radiators' cooling factor and drag against opening.
+- **New Drag polar page.** The whole aircraft's trimmed, power-off lift and drag coefficients at chosen Mach numbers, as a polar or against angle of attack, with the drag and lift of each part on a click.
+- Plane info is listed first under Flight Model Calculator, and clicking that name opens it.
+- The existing pages calculate exactly as before.
+
 ## 2026.12.10.1
 
 - **A missile whose game file is renamed stays one missile.** Game build 2.62.0.29 renamed the files of Python 3 and Python 4. The newest build now serves them under the new file names with its own data, no longer as copies kept from the previous build.

@@ -1,0 +1,26 @@
+/* Plane info page: the engine page's sidebar and popup; styles.css shares its sidebar, list and unboxed chart rules. */
+#plane-picker{min-width:0;margin:0 0 6px}
+#plane-selected{width:100%;margin:10px 0 4px}
+#plane-workspace .sidebar-actions .hint{margin:0 0 8px;color:#f08070}
+#plane-dialog{overflow-x:hidden}
+#plane-dialog input:disabled{opacity:.45}
+#plane-loadout-detail{display:block;margin-top:3px;color:var(--muted);font-size:11px;line-height:1.5}
+.plane-empty{height:max(520px,calc(100vh - var(--header) - 36px))}
+/* One table across the whole page; under it the charts one per row, each across the whole page too (Leo, 2026-12-10). */
+.plane-tables{overflow-x:auto}
+.plane-charts{display:grid;grid-template-columns:minmax(0,1fr);gap:26px;margin-top:34px;min-width:0}
+.plane-charts .chart-card{min-width:0}
+.plane-pair{display:contents}
+.plane-chart,.plane-chart.small{height:360px;width:100%}
+#plane-manual-field{margin:14px 0}#plane-manual-settings{padding-top:4px}
+#plane-dialog .check-row{margin:8px 0;font-size:12px;align-items:center;cursor:pointer}
+#plane-workspace h3{margin:0 0 6px;font-size:10px;font-weight:600;letter-spacing:.15em;color:var(--muted)}
+.plane-sheet{table-layout:fixed;width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
+.plane-sheet th,.plane-sheet td{padding:6px 10px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.plane-sheet thead th{padding-top:0;padding-bottom:8px;border-bottom:2px solid var(--entry-color,transparent);color:var(--text);font-size:13px;font-weight:500}
+.plane-sheet td{border-bottom:1px solid var(--line);color:var(--text)}
+.plane-sheet td:first-child{padding-left:0;text-align:left;color:#acacb4}
+.plane-sheet tbody tr:nth-child(odd):not(.plane-section) td{background:rgba(240,240,250,.028)}
+.plane-sheet .plane-section th{padding:26px 10px 7px;border-bottom:1px solid var(--line);font-size:10px;font-weight:600;letter-spacing:.15em;color:var(--muted)}
+.plane-sheet td small{color:var(--muted);font-size:11px}
+@media(max-width:760px){.plane-chart{height:360px}.plane-empty{height:440px}}
