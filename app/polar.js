@@ -11,6 +11,8 @@
   const root = el('polar-workspace');
   if (!root) return;
   const MAX = 8, MACH = {low: .05, high: 3.5, max: 8, start: [.3, .6, .9]}, ALPHA = {low: -89, high: 89, start: [-10, 30]};
+  // The coefficients' symbols, subscripted (Leo, 2026-12-10), in the page's HTML and in Plotly's text alike.
+  const CL = 'C<sub>L</sub>', CD = 'C<sub>D</sub>';
   const EMPTY = '<div class="empty"><span class="empty-glyph">⌁</span><h2>Add an aircraft and press Calculate</h2></div>';
   const ENDS = {'positive stall': 'Positive stall', 'negative stall': 'Negative stall', 'elevator limit': 'Elevator limit', 'flaps retract': 'Flaps retract'};
   const PART_NAMES = {wing: 'Wing', fuselage: 'Fuselage', horizontal_tail: 'Horizontal tail', vertical_tail: 'Vertical tail', gear: 'Landing gear',
@@ -27,7 +29,7 @@
     <div class="field contour-settings"><span>Mach</span><div id="polar-mach-levels" class="contour-levels"></div><div class="contour-add"><input id="polar-mach-input" type="number" min="${MACH.low}" max="${MACH.high}" step="any" aria-label="New Mach number" placeholder="New Mach"><button id="polar-mach-add" type="button">Add</button></div><span id="polar-mach-status" class="hint" role="status"></span></div>
     <div class="field">Angle of attack<div class="mode-switch" role="radiogroup" aria-label="Angle of attack range"><label><input type="radio" name="polar-range" value="stall" checked><span>Pre-stall</span></label><label><input type="radio" name="polar-range" value="manual"><span>Custom range</span></label></div></div>
     <div class="field" id="polar-alpha-field" hidden><div class="field-label">Angle of attack range <span>°</span></div><div class="two-inputs"><input id="polar-alpha-min" aria-label="Lowest angle of attack" type="number" min="${ALPHA.low}" max="${ALPHA.high}" step="any" value="${ALPHA.start[0]}" required><span>→</span><input id="polar-alpha-max" aria-label="Highest angle of attack" type="number" min="${ALPHA.low}" max="${ALPHA.high}" step="any" value="${ALPHA.start[1]}" required></div></div>
-    <div class="field">Axes<div class="mode-switch control-mode-switch" role="radiogroup" aria-label="Axes"><label><input type="radio" name="polar-axes" value="polar" checked><span>Polar</span></label><label><input type="radio" name="polar-axes" value="cl"><span>CL vs AoA</span></label><label><input type="radio" name="polar-axes" value="cd"><span>CD vs AoA</span></label></div></div>
+    <div class="field">Axes<div class="mode-switch control-mode-switch" role="radiogroup" aria-label="Axes"><label><input type="radio" name="polar-axes" value="polar" checked><span>Polar</span></label><label><input type="radio" name="polar-axes" value="cl"><span>C<sub>L</sub> vs AoA</span></label><label><input type="radio" name="polar-axes" value="cd"><span>C<sub>D</sub> vs AoA</span></label></div></div>
     <div class="sidebar-actions"><p id="polar-ready" class="hint" hidden></p>
       <div class="action-row"><button id="polar-run" class="primary-button" type="submit" disabled>Calculate</button><button id="polar-reset" class="secondary-button reset-button" type="button">Reset</button></div></div>
   </form></aside>
@@ -354,14 +356,14 @@
           traces.push({type: 'scatter', mode: 'lines', x: rows.map(r => r[view === 'polar' ? D : A]), y: rows.map(r => r[view === 'cd' ? D : L]), name: entryName(d), legendgroup: d.entry.id, showlegend: !listed.has(d.entry.id),
             meta: {entry: d.entry.id, mach: curve.mach, segment: n, label: name, text: machText(curve.mach)}, line: {color: d.color, width: 2.4}, hoverlabel: {bordercolor: d.color},
             customdata: rows.map((r, i) => [r[A], r[L], r[D], r[L] / r[D], r[E], end(i) ? '<br>' + end(i) : '']),
-            hovertemplate: 'α %{customdata[0]:.2f}°<br>CL %{customdata[1]:.3f}<br>CD %{customdata[2]:.4f}<br>L/D %{customdata[3]:.2f}<br>Elevator %{customdata[4]:.1f}°%{customdata[5]}<extra>' + escapeText(name) + '</extra>'});
+            hovertemplate: 'α %{customdata[0]:.2f}°<br>' + CL + ' %{customdata[1]:.3f}<br>' + CD + ' %{customdata[2]:.4f}<br>L/D %{customdata[3]:.2f}<br>Elevator %{customdata[4]:.1f}°%{customdata[5]}<extra>' + escapeText(name) + '</extra>'});
           listed.add(d.entry.id);
         });
       });
     }
     const axisStyle = {gridcolor: 'rgba(240,240,250,.09)', zeroline: true, zerolinecolor: 'rgba(240,240,250,.22)', tickfont: {size: 12}};
-    const title = text => ({text, standoff: 8, font: {size: 13}});
-    const lift = {...axisStyle, title: title('Lift coefficient CL')}, drag = {...axisStyle, title: title('Drag coefficient CD'), rangemode: 'tozero'}, angle = {...axisStyle, title: title('Angle of attack (°)')};
+    const title = text => ({text, standoff: 8, font: {size: text.includes('<sub>') ? 16 : 13}});
+    const lift = {...axisStyle, title: title(CL)}, drag = {...axisStyle, title: title(CD), rangemode: 'tozero'}, angle = {...axisStyle, title: title('Angle of attack (°)')};
     const layout = {paper_bgcolor: '#000', plot_bgcolor: '#000', font: {family: 'WTSymbols, D-DIN, Bahnschrift, DIN Alternate, Segoe UI, sans-serif', color: '#b9b9c4', size: 12},
       margin: {l: 64, r: 52, t: Math.max(40, Math.ceil(traces.filter(t => t.showlegend).length / 2) * 22), b: 54}, hovermode: 'closest',
       hoverlabel: {bgcolor: '#0c0c0f', bordercolor: 'rgba(240,240,250,.35)', font: {color: '#f4f4fc', size: 12}},
@@ -467,7 +469,7 @@
     el('polar-inspector').hidden = false;
     el('polar-point-title').textContent = `${entryName(d)} · ${machText(curve.mach)} · α ${fmt(at('alpha_deg'), 2)}°`;
     el('polar-point').innerHTML = `<div class="point-grid">${section('POLAR', [
-      ['Angle of attack', fmt(at('alpha_deg'), 2) + '°'], ['CL', fmt(at('cl'), 4)], ['CD', fmt(at('cd'), 5)], ['L/D', fmt(at('cl') / at('cd'), 2)],
+      ['Angle of attack', fmt(at('alpha_deg'), 2) + '°'], [CL, fmt(at('cl'), 4)], [CD, fmt(at('cd'), 5)], ['L/D', fmt(at('cl') / at('cd'), 2)],
       ['Elevator', fmt(at('elevator_deg'), 2) + '°'], ['Mach', fmt(curve.mach, 2)], ['True airspeed', fmt(curve.speed_kmh, 0) + ' km/h'], ['Altitude', fmt(info.altitude_m, 0) + ' m'],
       ['Wing area', fmt(info.wing_area_m2, 2) + ' m²']])}${section('DRAG BY PART', shares(count, 5))}${section('LIFT BY PART', shares(0, 4))}</div>`;
   }
