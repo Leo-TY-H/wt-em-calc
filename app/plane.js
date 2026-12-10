@@ -300,9 +300,10 @@
     return shown.entries.map(e => {
       const index = entries.findIndex(x => x.id === e.id);
       return index < 0 ? null : {entry: e, index, color: entryColors[index], result: results.get(key(e))};
-    }).filter(d => d?.result);
+    }).filter(d => d?.result).map((d, _, all) => ({...d, repeated: all.filter(o => o.entry.aircraft_id === d.entry.aircraft_id).length > 1}));
   }
-  const entryName = d => `${cleanName(d.result.name)} · ${d.index + 1}${versionSuffix(d.entry)}`;
+  // The entry's number only where the same aircraft is shown more than once (Leo, 2026-12-10: else it is redundant).
+  const entryName = d => `${cleanName(d.result.name)}${d.repeated ? ` · ${d.index + 1}` : ''}${versionSuffix(d.entry)}`;
   function render() {
     const list = displayed(), flapped = list.filter(d => d.result.flaps.available), cooled = list.filter(d => d.result.radiators);
     el('plane-empty').hidden = !!list.length; el('plane-tables').hidden = !list.length; el('plane-charts').hidden = !flapped.length && !cooled.length;
