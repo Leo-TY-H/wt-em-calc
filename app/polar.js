@@ -1,4 +1,5 @@
-// Drag polar (Leo, 2026-12-10): the whole aircraft's trimmed, power-off drag polar, CD against CL, at chosen Mach
+// Drag polar (Leo, 2026-12-10): the whole aircraft's trimmed, power-off drag polar (CL up against CD across, or either
+// coefficient against the angle of attack; Leo: "for polar use cl vs cd only because that's the convention"), at chosen Mach
 // numbers, for up to eight aircraft at their settings (POST /api/polar, scripts/drag_polar.py). Laid out like the
 // engine page; uses app.js's catalog (state.meta), api(), name helpers, settings rules and loadout editor.
 // Each entry carries the EM page's own settings object (app.js aircraftConditions); the popup holds the fields that
@@ -25,9 +26,9 @@
     <div id="polar-selected" aria-label="Added aircraft"></div>
     <span class="eyebrow">SHARED PLOT SETTINGS</span>
     <div class="field contour-settings"><span>Mach</span><div id="polar-mach-levels" class="contour-levels"></div><div class="contour-add"><input id="polar-mach-input" type="number" min="${MACH.low}" max="${MACH.high}" step="any" aria-label="New Mach number" placeholder="New Mach"><button id="polar-mach-add" type="button">Add</button></div><span id="polar-mach-status" class="hint" role="status"></span></div>
-    <div class="field">Angle of attack<div class="mode-switch" role="radiogroup" aria-label="Angle of attack range"><label><input type="radio" name="polar-range" value="stall" checked><span>Stall to stall</span></label><label><input type="radio" name="polar-range" value="manual"><span>Manual</span></label></div></div>
+    <div class="field">Angle of attack<div class="mode-switch" role="radiogroup" aria-label="Angle of attack range"><label><input type="radio" name="polar-range" value="stall" checked><span>Pre-stall</span></label><label><input type="radio" name="polar-range" value="manual"><span>Custom range</span></label></div></div>
     <div class="field" id="polar-alpha-field" hidden><div class="field-label">Angle of attack range <span>°</span></div><div class="two-inputs"><input id="polar-alpha-min" aria-label="Lowest angle of attack" type="number" min="${ALPHA.low}" max="${ALPHA.high}" step="any" value="${ALPHA.start[0]}" required><span>→</span><input id="polar-alpha-max" aria-label="Highest angle of attack" type="number" min="${ALPHA.low}" max="${ALPHA.high}" step="any" value="${ALPHA.start[1]}" required></div></div>
-    <div class="field">Axes<div class="mode-switch" role="radiogroup" aria-label="Axes"><label><input type="radio" name="polar-axes" value="cd" checked><span>CD vs CL</span></label><label><input type="radio" name="polar-axes" value="cl"><span>CL vs CD</span></label></div></div>
+    <div class="field">Axes<div class="mode-switch control-mode-switch" role="radiogroup" aria-label="Axes"><label><input type="radio" name="polar-axes" value="polar" checked><span>Polar</span></label><label><input type="radio" name="polar-axes" value="cl"><span>CL vs AoA</span></label><label><input type="radio" name="polar-axes" value="cd"><span>CD vs AoA</span></label></div></div>
     <div class="sidebar-actions"><p id="polar-ready" class="hint" hidden></p>
       <div class="action-row"><button id="polar-run" class="primary-button" type="submit" disabled>Calculate</button><button id="polar-reset" class="secondary-button reset-button" type="button">Reset</button></div></div>
   </form></aside>
@@ -285,7 +286,7 @@
     if (running) return;
     for (const e of entries) e.c = settingsFor(e.aircraft_id, null, e.version);
     machs = [...MACH.start]; renderMachs(); el('polar-mach-status').textContent = '';
-    root.querySelector('input[name=polar-range][value=stall]').checked = true; root.querySelector('input[name=polar-axes][value=cd]').checked = true;
+    root.querySelector('input[name=polar-range][value=stall]').checked = true; root.querySelector('input[name=polar-axes][value=polar]').checked = true;
     [el('polar-alpha-min').value, el('polar-alpha-max').value] = ALPHA.start;
     el('polar-search').value = ''; renderEntries(); filter(); updateForm(); render();
   });
@@ -339,7 +340,8 @@
       if (chart.classList.contains('js-plotly-plot')) Plotly.purge(chart);
       chart.innerHTML = EMPTY; el('polar-inspector').hidden = true; return;
     }
-    const swap = checked('polar-axes') === 'cl', traces = [], missing = [];
+    // Polar: CL up against CD across (the convention); or either coefficient against the angle of attack.
+    const view = checked('polar-axes'), traces = [], missing = [];
     for (const d of list) {
       const A = column(d, 'alpha_deg'), L = column(d, 'cl'), D = column(d, 'cd'), E = column(d, 'elevator_deg');
       d.curves.forEach(curve => {
@@ -349,7 +351,7 @@
         curve.segments.forEach((segment, n) => {
           const rows = segment.rows, last = rows.length - 1;
           const end = i => ENDS[i === 0 ? segment.start : i === last ? segment.end : ''] || '';
-          traces.push({type: 'scatter', mode: 'lines', x: rows.map(r => r[swap ? D : L]), y: rows.map(r => r[swap ? L : D]), name, legendgroup: group, showlegend: n === 0,
+          traces.push({type: 'scatter', mode: 'lines', x: rows.map(r => r[view === 'polar' ? D : A]), y: rows.map(r => r[view === 'cd' ? D : L]), name, legendgroup: group, showlegend: n === 0,
             meta: {entry: d.entry.id, mach: curve.mach, segment: n}, line: {color: d.color, width: 2.4, dash}, hoverlabel: {bordercolor: d.color},
             customdata: rows.map((r, i) => [r[A], r[L], r[D], r[L] / r[D], r[E], end(i) ? '<br>' + end(i) : '']),
             hovertemplate: 'α %{customdata[0]:.2f}°<br>CL %{customdata[1]:.3f}<br>CD %{customdata[2]:.4f}<br>L/D %{customdata[3]:.2f}<br>Elevator %{customdata[4]:.1f}°%{customdata[5]}<extra>' + escapeText(name) + '</extra>'});
@@ -358,13 +360,13 @@
     }
     const axisStyle = {gridcolor: 'rgba(240,240,250,.09)', zeroline: true, zerolinecolor: 'rgba(240,240,250,.22)', tickfont: {size: 12}};
     const title = text => ({text, standoff: 8, font: {size: 13}});
-    const lift = {...axisStyle, title: title('Lift coefficient CL')}, drag = {...axisStyle, title: title('Drag coefficient CD'), rangemode: 'tozero'};
+    const lift = {...axisStyle, title: title('Lift coefficient CL')}, drag = {...axisStyle, title: title('Drag coefficient CD'), rangemode: 'tozero'}, angle = {...axisStyle, title: title('Angle of attack (°)')};
     const layout = {paper_bgcolor: '#000', plot_bgcolor: '#000', font: {family: 'WTSymbols, D-DIN, Bahnschrift, DIN Alternate, Segoe UI, sans-serif', color: '#b9b9c4', size: 12},
       margin: {l: 64, r: 22, t: Math.max(40, Math.ceil(traces.filter(t => t.showlegend).length / 2) * 22), b: 54}, hovermode: 'closest',
       hoverlabel: {bgcolor: '#0c0c0f', bordercolor: 'rgba(240,240,250,.35)', font: {color: '#f4f4fc', size: 12}},
-      xaxis: swap ? drag : lift, yaxis: swap ? lift : drag,
+      xaxis: view === 'polar' ? drag : angle, yaxis: view === 'cd' ? drag : lift,
       legend: {orientation: 'h', x: 0, y: 1.02, yanchor: 'bottom', font: {size: 12}, bgcolor: 'rgba(0,0,0,0)', itemdoubleclick: false},
-      uirevision: `${swap}-${JSON.stringify(shown.range)}`, dragmode: 'pan', modebar: {bgcolor: 'rgba(0,0,0,0)', color: '#8a8a96', activecolor: '#f0f0fa'}};
+      uirevision: `${view}-${JSON.stringify(shown.range)}`, dragmode: 'pan', modebar: {bgcolor: 'rgba(0,0,0,0)', color: '#8a8a96', activecolor: '#f0f0fa'}};
     if (missing.length) {
       // Curves with nothing to draw, named below the x axis title.
       layout.annotations = [{xref: 'paper', yref: 'paper', x: 0, y: 0, xanchor: 'left', yanchor: 'top', yshift: -46, showarrow: false, align: 'left',
