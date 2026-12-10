@@ -30,6 +30,7 @@
       <div id="plane-tables" class="plane-tables" hidden></div>
       <div id="plane-charts" class="plane-charts" hidden>
         <section class="chart-card" id="plane-flaps-card"><h3>FLAP SPEEDS</h3><div id="plane-flaps-chart" class="plane-chart" aria-label="Flap schedule and critical speed"></div></section>
+        <section class="chart-card" id="plane-gears-card"><h3>SUPERCHARGER GEAR SWITCH</h3><div id="plane-gears-chart" class="plane-chart" aria-label="Supercharger gear switch altitude against indicated airspeed"></div></section>
         <div id="plane-radiator-cards" class="plane-pair">
           <section class="chart-card"><h3>RADIATOR FACTOR K</h3><div id="plane-factor-chart" class="plane-chart small" aria-label="Radiator cooling factor against opening"></div></section>
           <section class="chart-card"><h3>RADIATOR DRAG</h3><div id="plane-drag-chart" class="plane-chart small" aria-label="Radiator drag coefficient against opening"></div></section>
@@ -305,14 +306,15 @@
   // The entry's number only where the same aircraft is shown more than once (Leo, 2026-12-10: else it is redundant).
   const entryName = d => `${cleanName(d.result.name)}${d.repeated ? ` · ${d.index + 1}` : ''}${versionSuffix(d.entry)}`;
   function render() {
-    const list = displayed(), flapped = list.filter(d => d.result.flaps.available), cooled = list.filter(d => d.result.radiators);
-    el('plane-empty').hidden = !!list.length; el('plane-tables').hidden = !list.length; el('plane-charts').hidden = !flapped.length && !cooled.length;
-    el('plane-flaps-card').hidden = !flapped.length; el('plane-radiator-cards').hidden = !cooled.length;
-    for (const [id, on] of [['plane-flaps-chart', flapped.length], ['plane-factor-chart', cooled.length], ['plane-drag-chart', cooled.length]])
+    const list = displayed(), flapped = list.filter(d => d.result.flaps.available), cooled = list.filter(d => d.result.radiators), geared = list.filter(d => d.result.gears?.length);
+    el('plane-empty').hidden = !!list.length; el('plane-tables').hidden = !list.length; el('plane-charts').hidden = !flapped.length && !cooled.length && !geared.length;
+    el('plane-flaps-card').hidden = !flapped.length; el('plane-gears-card').hidden = !geared.length; el('plane-radiator-cards').hidden = !cooled.length;
+    for (const [id, on] of [['plane-flaps-chart', flapped.length], ['plane-gears-chart', geared.length], ['plane-factor-chart', cooled.length], ['plane-drag-chart', cooled.length]])
       if (!on && el(id).classList.contains('js-plotly-plot')) Plotly.purge(el(id));
     if (!list.length) return;
     renderTables(list);
     if (flapped.length) renderFlaps(flapped);
+    if (geared.length) renderGears(geared);
     if (cooled.length) renderRadiators(cooled);
   }
 
@@ -438,6 +440,22 @@
   // Radiators (Leo, 2026-12-10; the engine settings calculator's curves): against opening, each pilot-controlled
   // radiator's factor k on the engine's cooling coefficient and the drag coefficient it adds. The engine's radiator
   // (water or cylinder head) solid, the oil radiator dashed, in the aircraft's colour.
+  // Supercharger gear switch (Leo, 2026-12-10): the altitude where each gear takes over against indicated airspeed, at
+  // the popup's throttle and propeller pitch; the faster the flight, the more ram air and the higher the switch. The
+  // points are solved (one every 200 m of altitude) and the hover reads them only; the lines between are straight.
+  const GEAR_DASH = ['solid', 'dash', 'dot', 'dashdot'];
+  function renderGears(list) {
+    const traces = [];
+    for (const d of list) for (const c of d.result.gears) {
+      const label = `${entryName(d)} · gear ${c.gear}`;
+      traces.push({type: 'scatter', mode: 'lines', x: c.ias_kmh, y: c.altitude_m, name: label, line: {color: d.color, width: 2.4, dash: GEAR_DASH[(c.gear - 2) % GEAR_DASH.length]},
+        hoverlabel: {bordercolor: d.color}, hovertemplate: `%{y:,.0f} m · %{x:,.0f} km/h IAS<extra>${escapeText(label)}</extra>`});
+    }
+    const layout = layoutBase(traces, 'gears:' + revision(list));
+    layout.xaxis = {...axisStyle, title: {text: 'IAS (km/h)', standoff: 8, font: {size: 13}}, autorange: true};
+    layout.yaxis = {...axisStyle, title: {text: 'Switch altitude (m)', standoff: 8, font: {size: 13}}, autorange: true};
+    draw('plane-gears-chart', list, traces, layout, 'gear-switch');
+  }
   function renderRadiators(list) {
     for (const [id, pick, title, digits, name] of [['plane-factor-chart', c => c.factor, 'Cooling factor k', 3, 'radiator-factor'], ['plane-drag-chart', c => c.drag, 'Drag coefficient', 5, 'radiator-drag']]) {
       const traces = [];
@@ -468,7 +486,7 @@
     if (event.detail === 'plane' && catalog())
       sidebarRows.aircraft = entries.map(({id, aircraft_id, version}) => ({id, aircraft_id, ...(version ? {version} : {})}));
   });
-  const resize = () => { for (const id of ['plane-flaps-chart', 'plane-factor-chart', 'plane-drag-chart']) { const chart = el(id); if (chart.data && chart.clientWidth) Plotly.Plots.resize(chart); } };
+  const resize = () => { for (const id of ['plane-flaps-chart', 'plane-gears-chart', 'plane-factor-chart', 'plane-drag-chart']) { const chart = el(id); if (chart.data && chart.clientWidth) Plotly.Plots.resize(chart); } };
   document.addEventListener('tool-tab-change', event => {
     if (event.detail !== 'plane') return;
     if (sidebarRows.aircraft && catalog()) {

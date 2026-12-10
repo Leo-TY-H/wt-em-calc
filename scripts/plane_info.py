@@ -307,43 +307,128 @@ def performance_figures(name, altitude, throttle, pitch, mass, has_flaps, lock):
     return section('PERFORMANCE', rows), best, overload
 
 
-GEAR_SCAN_M = 1000     # altitude step of the search for supercharger gear changes
 GEAR_EXACT_M = 10      # a gear change is placed within this many metres
 GEAR_TOP_M = 15000
 
 
-def gear_changes(name, throttle, pitch, mass, ias_kmh):
+GEAR_COARSE_M = 1000   # altitude step of the first pass of the gear switch curves
+GEAR_FINE_M = 200      # altitude step where a switch lies
+GEAR_SPEED_KMH = 25    # true-airspeed step a row is first read at; a switch is then placed within 1 km/h
+GEAR_LOW_IAS = 100.    # the curves start at the stall speed, or here where that is not known
+GEAR_END_M = 25        # the switch at the slowest speed is placed within this many metres
+GEAR_TOP_TAS = 800     # and end at the VNE or this true airspeed (the engine page's settled rows reach it)
+
+
+def staged(chart):
+    """The most supercharger gears an engine of this aircraft has."""
+    from jet_catalog import engines
+    return max((int(scalar(e.get('Compressor', {}).get('NumSteps'), 1)) for _, e in engines(chart.fm)), default=1)
+
+
+def gear_curves(name, throttle, pitch, mass, stages, low_ias_kmh, vne_ias_kmh):
+    """Where the supercharger changes gear, as altitude against indicated airspeed (Leo, 2026-12-10: the switch depends
+    on more than altitude; throttle and propeller pitch are the popup's): [dict(gear, ias_kmh, altitude_m)], gear the
+    one in use above the line, the points in rising altitude, from low_ias_kmh (the stall speed) to the VNE.
+
+    The game takes the gear with the higher score at the intake pressure, which the ram air of the flight speed
+    raises: at one altitude the higher gear is in use below a speed and the lower one above it. Each point is read
+    from the engine page's settled row of its altitude (every whole km/h solved, the nose on the flight path, automatic
+    gear selection): the row is read every GEAR_SPEED_KMH and a drop to a lower gear between two readings placed
+    within 1 km/h.
+    Altitudes every GEAR_COARSE_M up to the one where the last gear is in use at every speed, every GEAR_FINE_M
+    between two of them that differ, and the switch at the slowest speed; nothing between the points is solved (the
+    page joins them with straight lines and hovers the points only)."""
+    from engine_performance import point
+    def row(height):
+        factor = ias_factor(float(height))
+        low, high = math.ceil(low_ias_kmh / factor), min(GEAR_TOP_TAS, math.floor(vne_ias_kmh / factor))
+        def gear(tas):
+            try:r = point(name, float(height), float(tas), float(throttle), pitch, None, 'speed', False, mass)
+            except ValueError:return None
+            return max(r['gear']) if r and r.get('solved') and r.get('gear') else None
+        read = [(tas, gear(tas)) for tas in sorted({*range(low, high + 1, GEAR_SPEED_KMH), high})] if high > low else []
+        read = [(tas, g) for tas, g in read if g is not None]
+        # A gear's switch is where the row first leaves it for a lower gear, going up in speed from the gear in use at
+        # the row's slowest speed. A return to a higher gear further on is not a switch: near a switch the settled row
+        # can hold short bands of the other gear (La-7 at 3,400 m: gear 2 to 173 km/h, and again 227 to 241 km/h).
+        changes, floor = [], read[0][1] if read else None
+        for (a, _), (b, gb) in zip(read, read[1:]):
+            while gb < floor:
+                lower, at = gb, b
+                while at - a > 1:
+                    middle = (a + at) // 2
+                    here = gear(middle)
+                    if here is None:break
+                    if here >= floor:a = middle
+                    else:at, lower = middle, here
+                if at - a > 1:break
+                changes += [(g, .5 * (a + at) * factor) for g in range(lower + 1, floor + 1)]
+                floor, a = lower, at
+            floor = min(floor, gb)
+        return {g for _, g in read}, changes
+    rows = {}
+    for height in range(0, GEAR_TOP_M + 1, GEAR_COARSE_M):
+        rows[height] = row(height)
+        if not rows[height][0] or rows[height][0] == {stages}:break
+    for low, high in zip(sorted(rows), sorted(rows)[1:]):
+        if rows[low][0] == rows[high][0] and len(rows[low][0]) == 1:continue
+        # From the end that holds a switch towards the other, up to the first step that has none and is in the other
+        # end's gear at every speed: nothing lies beyond it.
+        heights, other = list(range(low + GEAR_FINE_M, high, GEAR_FINE_M)), high
+        if rows[high][1] and not rows[low][1]:heights, other = heights[::-1], low
+        for height in heights:
+            rows[height] = row(height)
+            if not rows[height][1] and rows[height][0] == rows[other][0]:break
+    curves = {}
+    for height in sorted(rows):
+        for gear, ias in rows[height][1]:curves.setdefault(gear, []).append((ias, float(height)))
+    out = [dict(gear=gear, ias_kmh=[i for i, _ in points], altitude_m=[h for _, h in points]) for gear, points in sorted(curves.items())]
+    # Each curve starts at the slowest speed: its switch there lies below the lowest altitude step that holds one.
+    for curve in out:
+        if curve['ias_kmh'][0] <= low_ias_kmh + 1.:continue
+        start = gear_changes(name, throttle, pitch, mass, low_ias_kmh, [curve], GEAR_END_M)
+        if start and start[0][1] < curve['altitude_m'][0]:
+            curve['ias_kmh'].insert(0, float(low_ias_kmh));curve['altitude_m'].insert(0, start[0][1])
+    return out
+
+
+def gear_changes(name, throttle, pitch, mass, ias_kmh, curves, exact=GEAR_EXACT_M):
     """[(gear number, altitude in m where it takes over)] along a climb at this IAS and throttle: the engine page's
     engine state (nose on the flight path, automatic gear selection) at whole metres and whole km/h of true airspeed.
-    Only shifts up to a gear not used below are listed (far above its last gear's height the selection can fall back
-    to a lower gear, the Fw 190 A-5 near 12.5 km: no shift a pilot makes)."""
+    Each gear's switch is looked for between the two points of its curve (gear_curves) that this IAS lies between and
+    placed within `exact` metres (beyond the curve's ends: within one altitude step of its end point)."""
     from engine_performance import point
     def gears(height):
         tas = round(ias_kmh / ias_factor(float(height)))
         try:row = point(name, float(height), float(tas), float(throttle), pitch, None, 'speed', False, mass)
         except ValueError:return None
-        return tuple(row['gear']) if row and row.get('solved') and row.get('gear') else None
-    out, low, state = [], 0, gears(0)
-    if state is None:return out
-    first = state
-    for height in range(GEAR_SCAN_M, GEAR_TOP_M + 1, GEAR_SCAN_M):
-        above = gears(height)
-        if above is None:break
-        if above != state:
-            a, b = low, height
-            while b - a > GEAR_EXACT_M:
-                middle = (a + b) // 2
-                here = gears(middle)
-                if here is None:break
-                if here == state:a = middle
-                else:b = middle
-            if max(above) > max([g for g, _ in out], default=max(first)):out.append((max(above), float(b)))
-        low, state = height, above
+        return max(row['gear']) if row and row.get('solved') and row.get('gear') else None
+    out = []
+    for curve in curves:
+        points = list(zip(curve['ias_kmh'], curve['altitude_m']))
+        span = next(((p, q) for p, q in zip(points, points[1:]) if min(p[0], q[0]) <= ias_kmh <= max(p[0], q[0])), None)
+        if span is not None:a, b = sorted((int(span[0][1]), int(span[1][1])))
+        # Slower than the curve's first point or faster than its last: within one altitude step beyond that point.
+        elif ias_kmh < points[0][0]:a, b = max(0, int(points[0][1]) - GEAR_FINE_M), int(points[0][1])
+        else:a, b = int(points[-1][1]), int(points[-1][1]) + GEAR_FINE_M
+        below, above = gears(a), gears(b)
+        # The curve's own points are within 1 km/h of the switch: one step out where a reading falls on the other side.
+        if below is not None and below >= curve['gear']:a = max(0, a - GEAR_FINE_M);below = gears(a)
+        if above is not None and above < curve['gear']:b += GEAR_FINE_M;above = gears(b)
+        if below is None or above is None or not below < curve['gear'] <= above:continue
+        while b - a > exact:
+            middle = (a + b) // 2
+            here = gears(middle)
+            if here is None:break
+            if here < curve['gear']:a = middle
+            else:b = middle
+        out.append((curve['gear'], float(b)))
     return out
 
 
-def propulsion_figures(chart, entry, name, throttle, pitch, mass, best):
-    """Power or thrust and its ratio to weight in the best-climb state, and the supercharger gear changes of that climb."""
+def propulsion_figures(chart, entry, name, throttle, pitch, mass, best, curves):
+    """Power or thrust and its ratio to weight in the best-climb state, and the supercharger gear changes of that climb
+    (curves: gear_curves of these settings)."""
     if best is None:return section('PROPULSION AT BEST CLIMB SPEED', [])
     total, rows = float(chart.mass['mass']), []
     power, thrust = best.get('power_hp'), best.get('thrust_kgf')
@@ -351,9 +436,7 @@ def propulsion_figures(chart, entry, name, throttle, pitch, mass, best):
     if thrust is not None:rows += [figure('Thrust', thrust, 'kgf'), figure('Thrust / weight', thrust / total, '', 2)]
     if entry['propulsion'] in PROPS and power:
         rows += [figure('Power', power, 'hp'), figure('Power / weight', power / total, 'hp/kg', 3)]
-        from jet_catalog import engines
-        staged = any(int(scalar(e.get('Compressor', {}).get('NumSteps'), 1)) > 1 for _, e in engines(chart.fm))
-        try:changes = gear_changes(name, throttle, pitch, mass, best['ias_kmh']) if staged else []
+        try:changes = gear_changes(name, throttle, pitch, mass, best['ias_kmh'], curves)
         except (ValueError, KeyError, IndexError):changes = []
         for gear, height in changes:rows.append(figure(f'Supercharger gear {gear} from', height, 'm'))
     return section('PROPULSION AT BEST CLIMB SPEED', rows)
@@ -391,7 +474,11 @@ def compute(name, altitude, throttle, pitch=None, mass='{}'):
     # The level-flight sweeps take the engine page's lock themselves (it is not re-entrant); the rest runs under it here.
     performance, best, overload = performance_figures(name, altitude, throttle, pitch, mass, bool(entry.get('has_flaps')), LOCK)
     with LOCK:chart = solver(name, altitude, throttle, mass)
-    propulsion = propulsion_figures(chart, entry, name, throttle, pitch, mass, best)
+    stages = staged(chart) if entry['propulsion'] in PROPS else 1
+    stall = next((v for r in performance['rows'] if r['label'].startswith('Stall speed') for v in sorted(x for x in r['value'] if x)), GEAR_LOW_IAS)
+    try:gears = gear_curves(name, throttle, pitch, mass, stages, float(stall), float(chart.model['geometry']['strength']['ias']) * 3.6) if stages > 1 else []
+    except (ValueError, KeyError, IndexError):gears = []
+    propulsion = propulsion_figures(chart, entry, name, throttle, pitch, mass, best, gears)
     with LOCK:
         profile = entry['flaps']
         limits, detents = flap_limits(profile, altitude)
@@ -402,7 +489,7 @@ def compute(name, altitude, throttle, pitch=None, mass='{}'):
                                           limit_figures(chart, entry, profile, overload)) if s['rows']],
                     flaps=dict(available=bool(profile['available']), limits=limits, detents=detents,
                                ias_per_mach=float(speed_of_sound(altitude)) * 3.6 * ias_factor(altitude)),
-                    radiators=radiators(name), elapsed_s=time.perf_counter() - started)
+                    gears=gears, radiators=radiators(name), elapsed_s=time.perf_counter() - started)
 
 
 def request(body):
