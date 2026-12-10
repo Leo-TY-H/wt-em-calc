@@ -8,7 +8,8 @@ solver evaluates at Mach 0 (flaps up and fully down).
 Propulsion (Leo, 2026-12-10: "think about the most useful condition where t/w or p/w or supercharger gear switch is
 calculated"): one flight condition for every row, the best climb of the Performance table: the set throttle, the
 page's altitude and the best-climb speed, in 1 g level flight. Power (all engines' shaft power) and thrust are that
-solved state's, over the mass at the settings. The supercharger gear changes are where the game's automatic gear
+solved state's, over the mass at the settings (thrust for every aircraft, a propeller aircraft's being its propeller
+thrust; power for propeller aircraft). The supercharger gear changes are where the game's automatic gear
 selection shifts along a climb held at that best-climb IAS and throttle (the engine page's own engine state at each
 altitude and the true airspeed of that IAS there), found to 10 m; they do not depend on the page's altitude.
 
@@ -306,6 +307,8 @@ def propulsion_figures(chart, entry, name, throttle, mass, best):
     if best is None:return section('PROPULSION AT BEST CLIMB SPEED', [])
     total, rows = float(chart.mass['mass']), []
     power, thrust = best.get('power_hp'), best.get('thrust_kgf')
+    # Thrust for every aircraft (propeller thrust for props), so jets and props compare on one row.
+    if thrust is not None:rows += [figure('Thrust', thrust, 'kgf'), figure('Thrust / weight', thrust / total, '', 2)]
     if entry['propulsion'] in PROPS and power:
         rows += [figure('Power', power, 'hp'), figure('Power / weight', power / total, 'hp/kg', 3)]
         from jet_catalog import engines
@@ -313,8 +316,6 @@ def propulsion_figures(chart, entry, name, throttle, mass, best):
         try:changes = gear_changes(name, throttle, mass, best['ias_kmh']) if staged else []
         except (ValueError, KeyError, IndexError):changes = []
         for gear, height in changes:rows.append(figure(f'Supercharger gear {gear} from', height, 'm'))
-    elif thrust is not None:
-        rows += [figure('Thrust', thrust, 'kgf'), figure('Thrust / weight', thrust / total, '', 2)]
     return section('PROPULSION AT BEST CLIMB SPEED', rows)
 
 

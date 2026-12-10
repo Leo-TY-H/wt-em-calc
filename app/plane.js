@@ -24,10 +24,12 @@
   <main>
     <div id="plane-error" class="error" role="alert" hidden></div>
     <div id="plane-empty" class="plane-empty">${EMPTY}</div>
-    <div id="plane-charts" class="plane-charts" hidden>
-      <section class="chart-card"><h3>FLAP SPEEDS</h3><div id="plane-flaps-chart" class="plane-chart" aria-label="Flap schedule and critical speed"></div></section>
+    <div class="plane-body">
+      <div id="plane-tables" class="plane-tables" hidden></div>
+      <div id="plane-charts" class="plane-charts" hidden>
+        <section class="chart-card"><h3>FLAP SPEEDS</h3><div id="plane-flaps-chart" class="plane-chart" aria-label="Flap schedule and critical speed"></div></section>
+      </div>
     </div>
-    <div id="plane-tables" class="plane-tables" hidden></div>
     <section id="plane-version-changes" class="version-changes" hidden></section>
   </main>
   <dialog id="plane-dialog" class="entry-dialog" aria-labelledby="plane-dialog-title"><header class="entry-dialog-header"><div><span class="eyebrow">AIRCRAFT SETTINGS</span><h2 id="plane-dialog-title"></h2></div><button type="button" id="plane-dialog-close" class="text-button" aria-label="Close settings">✕</button></header>
@@ -262,8 +264,10 @@
     if (flapped.length) renderFlaps(flapped);
   }
 
-  // One table per section, a column per aircraft. Rows keep each aircraft's own order: a row only some aircraft have
-  // goes after the row it follows in its own list.
+  // One sheet (Leo, 2026-12-10: five separate tables read as messy): a label column and one column per aircraft of the
+  // same width throughout, the sections as heading rows, so every figure of an aircraft sits under its name. Rows keep
+  // each aircraft's own order: a row only some aircraft have goes after the row it follows in its own list.
+  const LABEL_WIDTH = 236, VALUE_WIDTH = 192;
   function cell(row) {
     if (!row) return '—';
     const number = v => Number.isFinite(v) ? fmt(v, row.digits) : '—';
@@ -271,19 +275,20 @@
     return text + (row.note ? ` <small>${escapeText(row.note)}</small>` : '');
   }
   function renderTables(list) {
-    const titles = [...new Set(list.flatMap(d => d.result.sections.map(s => s.title)))];
-    el('plane-tables').classList.toggle('wide', list.length > 2);
-    el('plane-tables').innerHTML = titles.map(title => {
+    const titles = [...new Set(list.flatMap(d => d.result.sections.map(s => s.title)))], span = list.length + 1;
+    const body = titles.map(title => {
       const sections = list.map(d => d.result.sections.find(s => s.title === title)?.rows || []);
       const labels = [];
       for (const rows of sections) {
         let at = -1;
         for (const r of rows) { const i = labels.indexOf(r.label); if (i >= 0) at = i; else labels.splice(++at, 0, r.label); }
       }
-      return `<section><h3>${escapeText(title)}</h3><div class="plane-table"><table><thead><tr><th></th>${list.map(d =>
-        `<th style="--entry-color:${d.color}">${escapeText(entryName(d))}</th>`).join('')}</tr></thead><tbody>${labels.map(label =>
-        `<tr><td>${escapeText(label)}</td>${sections.map(rows => `<td>${cell(rows.find(r => r.label === label))}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>`;
+      return `<tr class="plane-section"><th colspan="${span}" scope="colgroup">${escapeText(title)}</th></tr>` + labels.map(label =>
+        `<tr><td>${escapeText(label)}</td>${sections.map(rows => `<td>${cell(rows.find(r => r.label === label))}</td>`).join('')}</tr>`).join('');
     }).join('');
+    el('plane-tables').innerHTML = `<table class="plane-sheet" style="width:${LABEL_WIDTH + VALUE_WIDTH * list.length}px"><colgroup><col style="width:${LABEL_WIDTH}px">${
+      list.map(() => `<col style="width:${VALUE_WIDTH}px">`).join('')}</colgroup><thead><tr><th></th>${list.map(d =>
+      `<th scope="col" style="--entry-color:${d.color}">${escapeText(entryName(d))}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table>`;
   }
 
   const axisStyle = {gridcolor: 'rgba(240,240,250,.09)', zeroline: false, tickfont: {size: 12}, separatethousands: true};
@@ -294,7 +299,7 @@
     uirevision: revision, dragmode: 'pan', modebar: {bgcolor: 'rgba(0,0,0,0)', color: '#8a8a96', activecolor: '#f0f0fa'}});
   function draw(id, list, traces, layout, name) {
     const chart = el(id);
-    Plotly.react(chart, traces, layout, {responsive: true, displaylogo: false, scrollZoom: true, modeBarButtonsToRemove: ['select2d', 'lasso2d'],
+    Plotly.react(chart, traces, layout, {responsive: true, displaylogo: false, scrollZoom: false, modeBarButtonsToRemove: ['select2d', 'lasso2d'],
       toImageButtonOptions: {format: 'png', scale: 2, filename: `WT-${name}-` + list.map(d => d.entry.aircraft_id).join('-vs-')},
       modeBarButtonsToAdd: [{name: 'Download data (JSON)', icon: DATA_ICONS.json, click: download}]});
   }
