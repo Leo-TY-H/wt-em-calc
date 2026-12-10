@@ -350,6 +350,8 @@
     hoverlabel: {bgcolor: '#0c0c0f', bordercolor: 'rgba(240,240,250,.35)', font: {color: '#f4f4fc', size: 12}},
     legend: {orientation: 'h', x: 0, y: 1.02, yanchor: 'bottom', font: {size: 12}, bgcolor: 'rgba(0,0,0,0)', itemdoubleclick: false},
     uirevision: revision, dragmode: 'pan', modebar: {bgcolor: 'rgba(0,0,0,0)', color: '#8a8a96', activecolor: '#f0f0fa'}});
+  // A chart keeps a view the user moved only while it shows the same results; new results are fitted afresh.
+  const revision = list => list.map(d => key(d.entry)).join('|');
   function draw(id, list, traces, layout, name) {
     const chart = el(id);
     Plotly.react(chart, traces, layout, {responsive: true, displaylogo: false, scrollZoom: false, modeBarButtonsToRemove: ['select2d', 'lasso2d'],
@@ -409,14 +411,16 @@
         marker: {color: '#000', size: 9, symbol: 'diamond', line: {color, width: 2}}, hoverlabel: {bordercolor: color},
         customdata: own.map(m => m.text), hovertemplate: `%{customdata} %{y:.0f}% · %{x:,.0f} km/h IAS<extra>${escapeText(own[0].name)}</extra>`});
     }
-    const layout = layoutBase(traces, 'flaps');
-    const top = 1.04 * Math.max(1, ...traces.flatMap(t => t.x));
-    layout.xaxis = {...axisStyle, title: {text: 'Forward IAS (km/h)', standoff: 8, font: {size: 13}}, range: [0, top]};
+    const layout = layoutBase(traces, 'flaps:' + revision(list));
+    // Fitted to the curves (Leo, 2026-12-10: auto scaled by default), not from 0 km/h.
+    const speeds = traces.flatMap(t => t.x), low = Math.min(...speeds), high = Math.max(...speeds), pad = Math.max(10, .04 * (high - low));
+    const from = speeds.length ? Math.max(0, low - pad) : 0, to = speeds.length ? high + pad : 1;
+    layout.xaxis = {...axisStyle, title: {text: 'Forward IAS (km/h)', standoff: 8, font: {size: 13}}, range: [from, to]};
     layout.yaxis = {...axisStyle, title: {text: 'Flap extension (%)', standoff: 8, font: {size: 13}}, range: [0, 104]};
     // Setting names beside their marks: right of the mark, else left, above or below, so that none covers another
     // (placed for the first view's axes).
     const chart = el('plane-flaps-chart'), width = Math.max(200, chart.clientWidth - layout.margin.l - layout.margin.r), height = Math.max(120, chart.clientHeight - layout.margin.t - layout.margin.b);
-    const at = mark => [mark.x / top * width, (104 - mark.y) / 104 * height];
+    const at = mark => [(mark.x - from) / (to - from) * width, (104 - mark.y) / 104 * height];
     // The marks themselves are in the way too (not a label's own mark, nor one lying on it: 99% and 100% on the F-16A).
     const placed = marks.map(mark => { const [px, py] = at(mark); return {left: px - 8, top: py - 8, w: 16, h: 16, mark}; });
     layout.annotations = marks.sort((p, q) => q.y - p.y || p.x - q.x).map(mark => {
@@ -443,9 +447,9 @@
         traces.push({type: 'scatter', mode: 'lines', x: d.result.radiators.opening_percent, y, name: label, line: {color: d.color, width: 2.4, dash: c.channel === 'oil' ? 'dash' : 'solid'},
           hoverlabel: {bordercolor: d.color}, hovertemplate: `%{y:.${digits}f} · %{x:.0f}% open<extra>${escapeText(label)}</extra>`});
       }
-      const layout = layoutBase(traces, name);
+      const layout = layoutBase(traces, name + ':' + revision(list));
       layout.xaxis = {...axisStyle, title: {text: 'Radiator open (%)', standoff: 8, font: {size: 13}}, range: [0, 100], dtick: 25};
-      layout.yaxis = {...axisStyle, title: {text: title, standoff: 8, font: {size: 13}}, rangemode: id === 'plane-drag-chart' ? 'tozero' : 'normal'};
+      layout.yaxis = {...axisStyle, title: {text: title, standoff: 8, font: {size: 13}}, autorange: true};
       draw(id, list, traces, layout, name);
     }
   }
