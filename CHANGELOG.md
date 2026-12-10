@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026.12.10.1
+
+- **A missile whose game file is renamed stays one missile.** Game build 2.62.0.29 renamed the files of Python 3 and Python 4. The newest build now serves them under the new file names with its own data, no longer as copies kept from the previous build.
+- Saved links and requests that still use an old file name run the renamed missile. A row switched to another game build finds the missile under the name that build knows, and the version list and the What changed table show one history, with the build of the rename marked "file renamed".
+- Python 3 and Python 4 fly exactly as before the rename. Every other missile and every aircraft is unchanged.
+
 ## 2026.12.06.1
 
 - **The loadout dialog shows the game's own loadout pictures.** Every pylon and every pylon option carries the icon the game shows for it, and each preset has a row of pylon icons under it, as in the game's secondary weapons window.

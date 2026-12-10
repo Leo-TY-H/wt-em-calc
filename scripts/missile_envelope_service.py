@@ -97,8 +97,8 @@ def _run(key, config, cancel):
 
 
 def start(request):
-    request, aircraft = launch_aircraft.envelope(request)
-    from missile_service import require_modelled
+    from missile_service import require_modelled, served
+    request, aircraft = launch_aircraft.envelope(served(request))
     require_modelled(request.get('missile'))
     if os.environ.get('WT_MISSILE_ENGINE', 'native') == 'python':
         import missile_envelope

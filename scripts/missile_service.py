@@ -37,6 +37,37 @@ def refusals():
             for row in index['profiles']}
 
 
+def renames():
+    """Old missile file name to its new one, as this build's compile recorded them: a renamed file is one missile."""
+    return input_build().get('renames', {}).get('missiles', {})
+
+
+def served_id(missile):
+    """The name this build serves a missile under, given that name or an earlier one."""
+    known = renames(); seen = set()
+    while isinstance(missile, str) and missile in known and missile not in seen:
+        seen.add(missile); missile = known[missile]
+    return missile
+
+
+def former_ids(missile):
+    """A missile's earlier file names, the latest first."""
+    known = renames(); names = []; pending = [missile]
+    while pending:
+        current = pending.pop(0)
+        for old, new in sorted(known.items()):
+            if new == current and old != missile and old not in names:
+                names.append(old); pending.append(old)
+    return names
+
+
+def served(config):
+    """A request with its missile under the name this build serves."""
+    if isinstance(config, dict) and served_id(config.get('missile')) != config.get('missile'):
+        return dict(config, missile=served_id(config['missile']))
+    return config
+
+
 def require_modelled(missile):
     """Refuse a missile the launch model cannot start, before any calculation."""
     if isinstance(missile, str) and refusals().get(missile): raise ValueError(launch_support.NOT_MODELLED)
@@ -70,15 +101,22 @@ def metadata():
         entries.append(dict(id=key, name=display_name(key, rocket), family=row['family'],timing=timing,fuze_radius_m=fuze,
                             launch_without_lock=launch_support.without_lock(profile)))
     # Keep one base configuration for each displayed name, not mounting aliases.
+    # A profile this build compiled comes before one kept from an earlier build: a file renamed
+    # with a data change leaves its old name kept beside the new one.
     # The localization also labels AIM-4D as AIM-4G; prefer the matching G profile.
+    kept = input_build().get('fallbacks', {}).get('missiles', {})
     unique = {}
-    for entry in sorted(entries, key=lambda item: (-1 if item['id']=='us_aim4g_falcon' else len(item['id']), item['id'])):
+    for entry in sorted(entries, key=lambda item: (item['id'] in kept, -1 if item['id']=='us_aim4g_falcon' else len(item['id']), item['id'])):
         unique.setdefault(entry['name'].strip().casefold(), entry)
     entries = sorted(unique.values(), key=lambda item: (item['name'].casefold(), item['id']))
-    kept = input_build().get('fallbacks', {}).get('missiles', {})
+    availability = launch_aircraft.catalog().get('availability', {})
     for entry in entries:
         entry['aircraft_ids'] = launch_aircraft.compatible(entry['id'])
-        entry['launcher_availability'] = launch_aircraft.catalog().get('availability', {}).get(entry['id'])
+        # The launcher review lists a renamed missile under the name it had when reviewed.
+        earlier = former_ids(entry['id'])
+        entry['launcher_availability'] = next((availability[name] for name in [entry['id'], *earlier] if name in availability), None)
+        if earlier:
+            entry['former_ids'] = earlier
         if entry['id'] in kept:
             entry['data_version_used'] = kept[entry['id']]
     return dict(missiles=entries, unsupported=sorted(unsupported, key=lambda item: item['id']),
@@ -143,6 +181,7 @@ def _run(key, config, cancel):
 
 def start(config):
     if not isinstance(config,dict): raise ValueError('Expected a scenario object')
+    config = served(config)
     require_modelled(config.get('missile'))
     if config.get('missile') not in {m['id'] for m in metadata()['missiles']}: raise ValueError('Select a supported missile')
     config = launch_aircraft.trajectory(config)

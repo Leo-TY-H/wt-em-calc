@@ -22,6 +22,9 @@
   const missileName=id=>flights.find(f=>f.scenario.missile===id)?.scenario.label||rowName(id);
   const baseId=key=>window.GameVersions?.baseMissile(key)??key;
   const versionOf=key=>window.GameVersions?.missileVersion(key);
+  // A file the game renamed is one missile: a row's own build may know it by another name than the page does.
+  const buildId=key=>window.GameVersions?.missileId(meta,key)??key;
+  const modelOf=key=>[baseId(key),...(meta?.missiles.find(m=>m.id===key)?.former_ids||[])].map(id=>visuals?.get(id)).find(Boolean)||null;
   const missileLabel=id=>`${missileName(id)} [${baseId(id)}]`;
   const PLAY_ICON='<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="currentColor"><path d="M4.5 2.5v11l9-5.5z"/></svg>';
   const PAUSE_ICON='<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="currentColor"><path d="M4 2.5h3v11H4zM9 2.5h3v11H9z"/></svg>';
@@ -442,7 +445,7 @@
           // A simulator flight runs to a real ending (hit, ground, lifetime, distance limit, lost track): the server's
           // early stop for a shot that can no longer hit is switched off, so a miss is shown to its end and its
           // closest approach covers the whole flight (Leo, 2026-12-05).
-          const job=await request('/api/missiles/jobs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...shared,early_exit:false,missile:baseId(id),launcher:launchers.launcher(shared.launcher,launch_aircraft[id]),...(without_lock[id]?{launch_without_lock:true}:{})})},version);activeJob=job.id;activeJobs.add(activeJob);jobVersions.set(activeJob,version);
+          const job=await request('/api/missiles/jobs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...shared,early_exit:false,missile:buildId(id),launcher:launchers.launcher(shared.launcher,launch_aircraft[id]),...(without_lock[id]?{launch_without_lock:true}:{})})},version);activeJob=job.id;activeJobs.add(activeJob);jobVersions.set(activeJob,version);
           if(cancelRequested)await request('/api/missiles/jobs/'+activeJob+'/cancel',{method:'POST'},version);
           for(;;) {
             const status=await request('/api/missiles/jobs/'+activeJob,{},version);
@@ -468,7 +471,7 @@
         const {missiles,...shared}=submitted;
         comparison={requested_missiles:missiles,shared_conditions:shared,complete:completed.length===missiles.length,cancelled:cancelRequested,errors:failed};
         flights=completed;resultColors=flights.map(f=>flightColors[missiles.indexOf(f.scenario.missile)]);focusIndex=0;result=flights[0];await render();
-        window.GameVersions?.changes(el('missile-version-changes'),missiles.map(id=>({id:baseId(id),kind:'missile',version:versionOf(id),name:meta.missiles.find(m=>m.id===id)?.base_name||meta.missiles.find(m=>m.id===id)?.name||id})));
+        window.GameVersions?.changes(el('missile-version-changes'),missiles.map(id=>({id:baseId(id),file:buildId(id),kind:'missile',version:versionOf(id),name:meta.missiles.find(m=>m.id===id)?.base_name||meta.missiles.find(m=>m.id===id)?.name||id})));
       }
       el('missile-status').textContent=cancelRequested?`Comparison cancelled · ${completed.length}/${submitted.missiles.length} flights complete.`:failed.length?`${completed.length}/${submitted.missiles.length} flights complete.`:'';
       if(failed.length)showError(failed.join(' · '));
@@ -728,7 +731,7 @@
     el('missile-slice-note').hidden=is3d;
     el('missile-chart').setAttribute('aria-label',is3d?'Interactive 3D missile and target trajectories':`Interactive 2D missile and target trajectories: ${axisNames[viewAxes[view][0]]} / ${axisNames[viewAxes[view][1]]}`);
     await Plotly.newPlot(el('missile-chart'),[...flights.map((f,i)=>trace(f,'missile',resultColors[i])),trace(longest,'target','#ffa66b'),...flights.map((f,i)=>{
-      const model=visuals?.get(baseId(f.scenario.missile)),name=missileName(f.scenario.missile)+' now';
+      const model=modelOf(f.scenario.missile),name=missileName(f.scenario.missile)+' now';
       return model?visuals.trace(model,name,resultColors[i],view):marker(name,resultColors[i]);
     }),targetModel?visuals.trace(targetModel,'Target now','#ffd0ac',view,false):marker('Target now','#ffd0ac',false)],
       layout,
@@ -793,7 +796,7 @@
     const geometry=Object.fromEntries(Object.keys(projected).map(axis=>[axis,[...frames.map(f=>f.trail[axis]),...projected[axis]]]));
     const text=[...frames.map(f=>f.text),...frames.map((f,i)=>[f.hover+(time>flights[i].elapsed_s?'<br>Flight ended · marker remains at the final position':'')]),[]];
     frames.forEach((frame,i)=>{
-      const model=visuals?.get(baseId(flights[i].scenario.missile));if(!model)return;
+      const model=modelOf(flights[i].scenario.missile);if(!model)return;
       const view=el('missile-view').value,chart=el('missile-chart');
       const shape=visuals.geometry(model,frame.position,frame.quaternion,visuals.displayLength(model,chart,view,flightBounds),view);
       for(const axis of Object.keys(shape))geometry[axis][flights.length+i]=shape[axis];

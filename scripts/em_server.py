@@ -629,6 +629,9 @@ class Handler(BaseHTTPRequestHandler):
             if kind=='aircraft' and name in AIRCRAFT:
                 from aircraft_catalog import load
                 return self.respond(load(name))
+            if kind=='missile':
+                from missile_service import served_id
+                name=served_id(name)
             source=REFERENCES/'missile-sources'/f'{name}.blkx'
             if kind=='missile' and name.replace('_','').replace('-','').isalnum() and source.is_file():
                 return self.respond(orjson.loads(source.read_bytes()).get('rocket',{}))

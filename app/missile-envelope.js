@@ -6,6 +6,8 @@
   const apiBase = String((window.EM_CONFIG || {}).apiBase || '').replace(/\/$/, '');
   const baseId = key => window.GameVersions?.baseMissile(key) ?? key;
   const versionOf = key => window.GameVersions?.missileVersion(key);
+  // A file the game renamed is one missile: a row's own build may know it by another name than the page does.
+  const buildId = key => window.GameVersions?.missileId(meta, key) ?? key;
   async function request(path, options = {}, version) {
     await window.GameVersions?.load();
     const response = await (window.GameVersions?.enabled() ? GameVersions.request(path, options, version) : fetch(apiBase ? apiBase + path : '.' + path, options));
@@ -298,7 +300,7 @@
     for (const [k, run] of runs.entries()) {
       if (cancelRequested) break;
       try {
-        const created = await request('/api/missiles/envelopes', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({...run.submitted, missile: baseId(run.missile)})}, versionOf(run.missile));
+        const created = await request('/api/missiles/envelopes', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({...run.submitted, missile: buildId(run.missile)})}, versionOf(run.missile));
         job = created.id; jobVersion = versionOf(run.missile);
         const outcome = await poll(run, k);
         if (outcome === 'failed') errors.push(`${run.label}: ${run.jobInfo?.error || 'envelope calculation failed'}`);
@@ -310,7 +312,7 @@
       : `Calculated in ${fmt((performance.now() - started) / 1000, 1)} s · ${fmt(directions)} directions, ${fmt(sims)} simulations`;
     if (errors.length) showError(errors.join(' · '));
     await render(); setExports(directions > 0);
-    window.GameVersions?.changes(el('envelope-version-changes'), runs.map(run => ({id: baseId(run.missile), kind: 'missile', version: versionOf(run.missile), name: meta.missiles.find(m => m.id === run.missile)?.base_name || meta.missiles.find(m => m.id === run.missile)?.name || run.missile})));
+    window.GameVersions?.changes(el('envelope-version-changes'), runs.map(run => ({id: baseId(run.missile), file: buildId(run.missile), kind: 'missile', version: versionOf(run.missile), name: meta.missiles.find(m => m.id === run.missile)?.base_name || meta.missiles.find(m => m.id === run.missile)?.name || run.missile})));
   });
   el('envelope-cancel').addEventListener('click', async () => {
     if (!job) return;

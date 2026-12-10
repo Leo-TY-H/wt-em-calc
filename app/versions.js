@@ -52,6 +52,24 @@ window.GameVersions=(()=>{
     history??=fetch(root('/api/version-history')).then(r=>r.ok?r.json():null).catch(()=>null);
     return history;
   }
+  // A file the game renamed is one item (version-history.json renames, old name to new): its names, the given one first.
+  function fileNames(pairs,name){
+    const names=[name];
+    for(let grown=true;grown;){
+      grown=false;
+      for(const [old,next] of Object.entries(pairs||{}))for(const [a,b] of [[old,next],[next,old]])
+        if(names.includes(a)&&!names.includes(b)){names.push(b);grown=true;}
+    }
+    return names;
+  }
+  // One history for all its names: the builds that have it under any name, where its file changed, and where it was only renamed.
+  function fileTrack(value,kind,file){
+    const pairs=value?.renames?.[kind]||{},names=fileNames(pairs,file),tracks=new Map(names.map(name=>[name,value?.[kind]?.[name]]).filter(([,row])=>row));
+    if(!tracks.size)return null;
+    const renamed=Object.entries(pairs).filter(([old,next])=>tracks.has(old)&&tracks.has(next)&&tracks.get(old).removed===tracks.get(next).changes[0]).map(([,next])=>tracks.get(next).changes[0]);
+    return {changes:[...new Set([...tracks.values()].flatMap(row=>row.changes))].sort((a,b)=>a-b),
+      spans:[...tracks.values()].map(row=>[row.changes[0],row.removed]),renamed};
+  }
   // The meta of a build whose server has answered; null for the default build, which the page already holds.
   const meta=version=>isDefault(version)?null:metas.get(server(version))?.value||null;
   async function requestMeta(id){
@@ -115,12 +133,12 @@ window.GameVersions=(()=>{
       const present=b=>{
         if(!track)return true;
         const i=index(b.id);
-        return i>=track.changes[0]&&(track.removed==null||i<track.removed);
+        return track.spans.some(([from,to])=>i>=from&&(to==null||i<to));
       };
       const shown=list.builds.filter(b=>(!query||b.id.includes(query))&&(!only||track.changes.includes(index(b.id))));
       rows.innerHTML=shown.map(b=>{
         const moved=track?.changes.includes(index(b.id))&&index(b.id)>track.changes[0],inBuild=present(b),usable=b.available&&inBuild;
-        const state=!b.available?'Not built yet':!inBuild?'Not in this build':moved?`${noun} changed`:'';
+        const state=!b.available?'Not built yet':!inBuild?'Not in this build':moved?`${noun} ${track.renamed.includes(index(b.id))?'renamed':'changed'}`:'';
         return `<button type="button" class="version-row${b.id===selected?' selected':''}" role="option" aria-selected="${b.id===selected}" data-version="${escapeHtml(b.id)}"${usable?'':' disabled'}>
           <span>${escapeHtml(label(b.id))}</span><small>${escapeHtml(state)}</small><time>${escapeHtml(b.date)}</time></button>`;
       }).join('')||'<p class="hint">No matching game version.</p>';
@@ -145,7 +163,7 @@ window.GameVersions=(()=>{
       }catch(cause){show(previous);say(cause.message);}
     });
     loadHistory().then(value=>{
-      track=value?.[kind]?.[file]||null;
+      track=fileTrack(value,kind,file);
       if(!track||!container.contains(rows))return;
       order=new Map(value.builds.map((id,i)=>[id,i]));
       container.querySelector('.version-changed').hidden=false;
@@ -224,15 +242,20 @@ window.GameVersions=(()=>{
     const row=meta.missiles.find(m=>m.id===base),entry={...row,id:key,base_id:base,base_name:row.name,name:`${row.name} · ${server(version)}`};
     meta.missiles.push(entry);
     entry.loading=missileMeta(version).then(other=>{
-      const fresh=other.missiles.find(m=>m.id===base);
+      // A build knows a renamed missile by the file name of its day; each list names a missile's earlier files.
+      // Without such a record (a build made before renames were recorded), a list's one entry of the same name is that missile.
+      const fresh=other.missiles.find(m=>m.id===base)||other.missiles.find(m=>(row.former_ids||[]).includes(m.id)||(m.former_ids||[]).includes(base))
+        ||other.missiles.find(m=>m.name===row.name);
       if(!fresh)throw new Error('This missile is not in that build.');
       for(const item of meta.missiles)if(item.id===key||item.id.startsWith(key+'~'))
-        Object.assign(item,fresh,{id:item.id,base_id:base,base_name:fresh.name,name:`${fresh.name} · ${server(version)}`});
+        Object.assign(item,fresh,{id:item.id,base_id:base,base_name:fresh.name,name:`${fresh.name} · ${server(version)}`,build_id:fresh.id});
       meta.aircraft={...other.aircraft,...meta.aircraft};
       onLoaded();
     }).catch(onLoaded);
     return key;
   }
+  // The name a row's own build knows its missile by, for requests to that build.
+  const missileId=(meta,key)=>meta?.missiles.find(m=>m.id===key)?.build_id||baseMissile(key);
   // Calculate waits for these: a launcher is checked against the build's own list.
   const rowsLoaded=meta=>Promise.all(meta.missiles.map(m=>m.loading));
   function versionDialog(){
@@ -290,7 +313,8 @@ window.GameVersions=(()=>{
     for(const key of right.keys())if(!left.has(key))oneSided++;
     return {rows,oneSided};
   }
-  // rows: {id, kind ('fm' or 'missile'), version, name}, in row order. Each pair compares a row with the first row of its name.
+  // rows: {id, kind ('fm' or 'missile'), version, name, file}, in row order. Each pair compares a row with the first row of its name.
+  // file: the item's name in the row's own build, when a renamed file has another one there.
   async function changes(container,rows){
     const token=container.dataset.token=String(+(container.dataset.token||0)+1);
     const groups=new Map();
@@ -306,7 +330,7 @@ window.GameVersions=(()=>{
     const sections=await Promise.all(pairs.map(async ([a,b])=>{
       const from=a.version||list.default,to=b.version||list.default;
       try{
-        const {rows:found,oneSided}=difference(await values(a.kind,a.id,a.version),await values(b.kind,b.id,b.version));
+        const {rows:found,oneSided}=difference(await values(a.kind,a.file||a.id,a.version),await values(b.kind,b.file||b.id,b.version));
         const quiet=found.filter(row=>QUIET.test(row[0])),loud=found.filter(row=>!QUIET.test(row[0]));
         const table=list_=>`<table><thead><tr><th>Value</th><th>${escapeHtml(from)}</th><th>${escapeHtml(to)}</th></tr></thead><tbody>${list_.map(([key,x,y])=>`<tr><td>${escapeHtml(key)}</td><td>${escapeHtml(shownValue(x))}</td><td>${escapeHtml(shownValue(y))}</td></tr>`).join('')}</tbody></table>`;
         const notes=[quiet.length?`${quiet.length} temperature, autopilot and passport values also differ.`:'',oneSided?`${oneSided} values exist in only one of the two.`:''].filter(Boolean).join(' ');
@@ -315,6 +339,6 @@ window.GameVersions=(()=>{
     }));
     if(container.dataset.token===token)container.innerHTML='<h2>What changed</h2>'+sections.join('');
   }
-  return {load,enabled,url,request,label,rowLabel,rulesNote,meta,ensure,forget,picker,split,merge,loadHistory,isDefault,baseMissile,missileVersion,freeRow,missileRow,rowsLoaded,missileDialog,changes,
+  return {load,enabled,url,request,label,rowLabel,rulesNote,meta,ensure,forget,picker,split,merge,loadHistory,isDefault,fileTrack,baseMissile,missileVersion,missileId,freeRow,missileRow,rowsLoaded,missileDialog,changes,
     get default(){return list?.default;},get dev(){return list?.builds.find(b=>b.channel==='dev')?.id;}};
 })();
