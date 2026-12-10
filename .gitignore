@@ -36,6 +36,8 @@
 !/app/config.js
 !/app/engine.css
 !/app/engine.js
+!/app/polar.css
+!/app/polar.js
 !/app/versions.js
 !/app/versions.css
 !/app/engagement-research.css
@@ -187,6 +189,7 @@
 !/scripts/em_uncorrected.py
 !/scripts/em_workers.py
 !/scripts/engine_performance.py
+!/scripts/drag_polar.py
 !/scripts/engine_surface.py
 !/scripts/engine_commands.py
 !/scripts/engine_supply.py
