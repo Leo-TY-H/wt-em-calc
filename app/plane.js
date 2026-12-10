@@ -1,7 +1,10 @@
-// Plane info (Leo, 2026-11-19): key mass, aerodynamic, limit and propulsion figures of up to eight aircraft at their
-// settings, and their flap speed limits (automatic retraction, critical speed, extension limit; POST /api/plane,
-// scripts/plane_info.py). Laid out like the engine page; uses app.js's catalog (state.meta), api(), name helpers and
-// loadout editor.
+// Plane info (Leo, 2026-11-19): performance, propulsion, mass, aerodynamic and limit figures of up to eight aircraft at
+// their settings, their flap speed limits (automatic retraction, critical speed, extension limit) and their radiator
+// curves (cooling factor k and drag against opening; POST /api/plane, scripts/plane_info.py). Laid out like the engine
+// page; uses app.js's catalog (state.meta), api(), name helpers, settings rules and loadout editor.
+// Settings (Leo, 2026-12-10: the full aircraft settings menu): each entry carries the EM page's own settings object
+// (app.js conditionsFrom / aircraftConditions) and the popup holds every field of the EM page's popup. A row that
+// comes over from the EM page brings its settings; changes made here stay on this page.
 (() => {
   'use strict';
   const el = id => document.getElementById(id);
@@ -17,7 +20,6 @@
       <p id="plane-search-empty" class="hint" hidden>No aircraft match your search.</p>
     </fieldset>
     <div id="plane-selected" aria-label="Added aircraft"></div>
-    <label class="field" id="plane-altitude-field">Altitude<div class="input-unit"><input id="plane-altitude" type="number" min="0" max="30000" step="any" value="${defaults.altitude}" required aria-label="Altitude"><span>m</span></div></label>
     <div class="sidebar-actions"><p id="plane-ready" class="hint" hidden></p>
       <div class="action-row"><button id="plane-run" class="primary-button" type="submit" disabled>Calculate</button><button id="plane-reset" class="secondary-button reset-button" type="button">Reset</button></div></div>
   </form></aside>
@@ -27,16 +29,39 @@
     <div class="plane-body">
       <div id="plane-tables" class="plane-tables" hidden></div>
       <div id="plane-charts" class="plane-charts" hidden>
-        <section class="chart-card"><h3>FLAP SPEEDS</h3><div id="plane-flaps-chart" class="plane-chart" aria-label="Flap schedule and critical speed"></div></section>
+        <section class="chart-card" id="plane-flaps-card"><h3>FLAP SPEEDS</h3><div id="plane-flaps-chart" class="plane-chart" aria-label="Flap schedule and critical speed"></div></section>
+        <div id="plane-radiator-cards" class="plane-pair">
+          <section class="chart-card"><h3>RADIATOR FACTOR K</h3><div id="plane-factor-chart" class="plane-chart small" aria-label="Radiator cooling factor against opening"></div></section>
+          <section class="chart-card"><h3>RADIATOR DRAG</h3><div id="plane-drag-chart" class="plane-chart small" aria-label="Radiator drag coefficient against opening"></div></section>
+        </div>
       </div>
     </div>
     <section id="plane-version-changes" class="version-changes" hidden></section>
   </main>
   <dialog id="plane-dialog" class="entry-dialog" aria-labelledby="plane-dialog-title"><header class="entry-dialog-header"><div><span class="eyebrow">AIRCRAFT SETTINGS</span><h2 id="plane-dialog-title"></h2></div><button type="button" id="plane-dialog-close" class="text-button" aria-label="Close settings">✕</button></header>
-    <div class="entry-dialog-body"><div id="plane-version" class="version-picker" hidden></div><label class="field">Fuel load <output id="plane-fuel-label">30%</output><input id="plane-fuel" type="range" min="1" max="100" step="1" value="30"></label>
+    <div class="entry-dialog-body"><div id="plane-version" class="version-picker" hidden></div>
+      <div id="plane-sweep-field" hidden><label class="field">Wing sweep <output id="plane-sweep-label">0%</output><input id="plane-sweep" type="range" min="0" max="100" step="1" value="0"></label></div>
+      <label class="field">Altitude <div class="input-unit"><input id="plane-altitude" type="number" min="0" max="30000" step="1" value="${defaults.altitude}" required aria-label="Altitude"><span>m</span></div></label>
+      <label class="field">Fuel load <output id="plane-fuel-label">30%</output><input id="plane-fuel" type="range" min="1" max="100" step="1" value="30"></label>
+      <label id="plane-booster-fuel-field" class="field" hidden>Booster propellant <output id="plane-booster-fuel-label">100%</output><input id="plane-booster-fuel" type="range" min="0" max="100" step="1" value="100"></label>
       <label class="field">Throttle <output id="plane-throttle-label">110%</output><input id="plane-throttle" type="range" min="0" max="110" step="1" value="110"></label>
+      <label id="plane-boosters-field" class="check-row" hidden><input id="plane-boosters" type="checkbox"> Booster on</label>
+      <div id="plane-manual-field"><label class="check-row"><input id="plane-manual" type="checkbox"> Manual engine controls</label>
+        <div id="plane-manual-settings">
+          <div id="plane-pitch-field"><label id="plane-pitch-auto-field" class="check-row"><input id="plane-pitch-auto" type="checkbox" checked> Automatic propeller control</label>
+            <label class="field"><span id="plane-pitch-name">Propeller control</span> <output id="plane-pitch-label">Automatic</output><input id="plane-pitch" type="range" min="0" max="100" step="1" value="50"></label></div>
+          <div id="plane-oil-radiator-field"><label class="field">Oil radiator <output id="plane-oil-radiator-label">0%</output><input id="plane-oil-radiator" type="range" min="0" max="100" step="1" value="0"></label></div>
+          <div id="plane-radiator-field"><label class="field"><span id="plane-radiator-name">Radiator</span> <output id="plane-radiator-label">0%</output><input id="plane-radiator" type="range" min="0" max="100" step="1" value="0"></label></div>
+        </div></div>
+      <div id="plane-flaps-field" class="field"><label for="plane-flaps">Flaps</label> <output id="plane-flaps-label">0%</output><input id="plane-flaps" type="range" min="0" max="100" step="1" value="0">
+        <div id="plane-flap-modes" class="flap-modes" role="group" aria-label="Flap positions"><button type="button" data-flap-mode="combat" aria-pressed="false">Combat</button><button type="button" data-flap-mode="takeoff" aria-pressed="false">Takeoff</button><button type="button" data-flap-mode="landing" aria-pressed="false">Landing</button></div></div>
       <div class="field loadout-field"><div class="loadout-field-heading"><span>Loadout</span><button type="button" id="plane-loadout-edit" class="text-button">Change…</button></div>
         <div id="plane-loadout-summary" class="loadout-summary"></div><small id="plane-loadout-detail"></small></div>
+      <div class="divider"></div>
+      <div class="field">Control mode<div class="mode-switch control-mode-switch" role="radiogroup" aria-label="Control mode">${Object.entries(CONTROL_MODES).map(([k, m]) =>
+        `<label><input type="radio" name="plane-control-mode" value="${k}"><span>${m.label}</span></label>`).join('')}</div></div>
+      <div class="field" id="plane-turn-field">Turn<div class="mode-switch" role="radiogroup" aria-label="Turn direction"><label><input type="radio" name="plane-turn" value="left" checked><span>Left</span></label><label><input type="radio" name="plane-turn" value="right"><span>Right</span></label></div></div>
+      <div class="divider"></div>
       <label id="plane-vehicle-field" class="field" hidden>Armament variant<select id="plane-vehicle"></select></label>
       <label class="field">Additional mass at CG<div class="input-unit"><input id="plane-mass" type="number" min="0" max="5000" step="any" value="0" aria-label="Additional mass at CG"><span>kg</span></div></label>
       <div class="divider"></div>
@@ -47,9 +72,9 @@
   const showError = text => { el('plane-error').textContent = text; el('plane-error').hidden = !text; };
   const aircraftOf = entry => metaOf(entry.version)?.aircraft?.[entry.aircraft_id] ?? catalog()?.[entry.aircraft_id];
   const versionSuffix = e => window.GameVersions?.enabled() && (e.version || shown?.entries.some(x => x.version)) ? ` · ${e.version || GameVersions.default}` : '';
-  const full = (aircraft_id, version) => noWep(aircraft_id, version) ? '100' : '110';
-  const body = (entry, run) => ({aircraft: entry.aircraft_id, altitude_m: run.altitude, throttle: +entry.throttle, mass: entry.c});
-  const key = (entry, run) => JSON.stringify({...body(entry, run), version: entry.version});
+  // The request carries the entry's settings as the EM page sends an entry's (normalized for the aircraft and build).
+  const body = entry => ({aircraft: entry.aircraft_id, settings: requestConditions(aircraftConditions(entry.aircraft_id, entry.c, entry.version))});
+  const key = entry => JSON.stringify({...body(entry), version: entry.version});
 
   // ---- Aircraft list and cards (as the engine page) ----------------------------------------
   function populate() {
@@ -80,29 +105,18 @@
         <button type="button" class="entry-icon" data-action="remove" aria-label="Remove entry ${i + 1}" title="Remove"${off}>${REMOVE_ICON}</button></div></article>`;
     }).join('');
   }
-  // c: the EM page's mass settings without flaps (the page covers every extension), normalized as app.js
-  // aircraftConditions does: ammunition only where the aircraft has it, loadouts per aircraft.
-  const FRESH = {throttle: null, c: null};
-  function massSettings(aircraft_id, from, version) {
-    const a = metaOf(version).aircraft[aircraft_id] ?? catalog()[aircraft_id], d = state.meta.defaults;
-    const {fuel_percent = d.fuel_percent, extra_mass_kg = d.extra_mass_kg, loadout = '', stores_released = false,
-      default_ammunition = d.default_ammunition, ammunition_vehicle = ''} = from || {};
-    const c = {fuel_percent, extra_mass_kg, loadout, stores_released, default_ammunition, ammunition_vehicle};
-    if (!a.ammunition?.variants?.[c.ammunition_vehicle]) c.ammunition_vehicle = a.ammunition?.vehicle_id || '';
-    if (!ammunitionFor(a, c.ammunition_vehicle)?.supported) c.default_ammunition = false;
-    if (!a.loadouts?.supported || !c.loadout) { c.loadout = ''; c.stores_released = false; }
-    return c;
-  }
-  const addEntry = (aircraft_id, from = FRESH, version = from.version) => {
+  // c: the EM page's settings object for this aircraft and build (app.js aircraftConditions: ammunition only where the
+  // aircraft has it, flaps 0 without flaps, loadouts per aircraft, throttle capped without WEP, ...).
+  const settingsFor = (aircraft_id, from, version) => structuredClone(aircraftConditions(aircraft_id, from || state.meta.defaults, version));
+  const addEntry = (aircraft_id, from = null, version = from?.version) => {
     if (entries.length >= MAX) return;
-    const throttle = from.throttle ?? full(aircraft_id, version);
     // These rows also travel to the other calculators, whose API requires entry_ identifiers.
     let id; do { id = `entry_plane_${nextEntry++}`; } while (entries.some(entry => entry.id === id));
-    entries.push({id, aircraft_id, ...(version ? {version} : {}), throttle, c: massSettings(aircraft_id, from.c && structuredClone(from.c), version)});
+    entries.push({id, aircraft_id, ...(version ? {version} : {}), c: settingsFor(aircraft_id, from?.c, version)});
     renderEntries(); filter(); updateForm();
   };
   el('plane-list').addEventListener('click', event => {
-    const button = event.target.closest('[data-add]'); if (button && !button.disabled) addEntry(button.dataset.add, FRESH, button.dataset.version);
+    const button = event.target.closest('[data-add]'); if (button && !button.disabled) addEntry(button.dataset.add, null, button.dataset.version);
   });
   el('plane-selected').addEventListener('click', event => {
     const button = event.target.closest('[data-action]'); if (!button || button.disabled || running) return;
@@ -127,8 +141,7 @@
     const row = metaOf(version).aircraft[entry.aircraft_id];
     if (!row) return back('This aircraft is not in that build.');
     if (!row.supported) return back('Not available in that build: ' + (row.reason || 'model integration pending'));
-    entry.c = massSettings(entry.aircraft_id, entry.c, version);
-    if (+entry.throttle > +full(entry.aircraft_id, version)) entry.throttle = full(entry.aircraft_id, version);
+    entry.c = settingsFor(entry.aircraft_id, entry.c, version);
     const note = await dropMissingLoadout(row, entry.aircraft_id, entry.c, version);
     if (!current()) return undefined;
     if (editing === entry.id) showSettings();
@@ -137,36 +150,79 @@
   }
 
   // ---- Settings popup: applies as it changes; ✕, Escape or a click outside puts it away ------
+  // The EM page's popup, field for field, with its rules (app.js showCondition, syncLabels, saveCondition).
+  const RANGES = {fuel: 'fuel_percent', 'booster-fuel': 'booster_fuel_percent', sweep: 'sweep_percent', flaps: 'flaps_percent',
+    pitch: 'propeller_pitch_percent', 'oil-radiator': 'oil_radiator_percent', radiator: 'radiator_percent'};
+  const editingEntry = () => entries.find(e => e.id === editing);
   function showSettings() {
-    const entry = entries.find(e => e.id === editing), a = aircraftOf(entry), variants = a?.ammunition?.variants;
-    el('plane-fuel').value = entry.c.fuel_percent; el('plane-mass').value = entry.c.extra_mass_kg;
+    const entry = editingEntry(), a = aircraftOf(entry), c = entry.c, variants = a?.ammunition?.variants;
+    for (const [id, k] of Object.entries(RANGES)) el('plane-' + id).value = c[k] ?? (k === 'booster_fuel_percent' ? 100 : 0);
+    el('plane-altitude').value = c.altitude_m; el('plane-mass').value = c.extra_mass_kg;
+    el('plane-manual').checked = !!c.manual_engine_controls; el('plane-pitch-auto').checked = c.propeller_pitch_auto !== false;
+    el('plane-boosters').checked = !!c.boosters;
+    // The cap first: a range input clamps a value above its current max.
+    el('plane-throttle').max = throttleTop(entry.aircraft_id, entry.version);
+    el('plane-throttle').value = Math.round(throttleReading(c.throttle * 100, +el('plane-throttle').max));
     el('plane-vehicle-field').hidden = !variants || Object.keys(variants).length < 2;
     el('plane-vehicle').innerHTML = variants ? Object.keys(variants).map(v => `<option value="${escapeText(v)}">${escapeText(a.vehicle_names?.find(n => n.vehicle_id === v)?.display_name || v)}</option>`).join('') : '';
-    if (variants) el('plane-vehicle').value = entry.c.ammunition_vehicle;
+    if (variants) el('plane-vehicle').value = c.ammunition_vehicle;
+    root.querySelector(`input[name=plane-control-mode][value=${controlMode(c)}]`).checked = true;
+    // A server without the autotrim or turn setting (older release) has no Realistic mode and only left turns.
+    root.querySelector('input[name=plane-control-mode][value=realistic]').closest('label').hidden = !('autotrim' in state.meta.defaults);
+    root.querySelector(`input[name=plane-turn][value=${c.turn_direction === 'right' ? 'right' : 'left'}]`).checked = true;
+    el('plane-turn-field').hidden = !('turn_direction' in state.meta.defaults);
     el('plane-apply-all').disabled = entries.length < 2; el('plane-apply-status').textContent = '';
     showLoadoutSummary(entry);
-    el('plane-throttle').max = full(entry.aircraft_id, entry.version); el('plane-throttle').value = entry.throttle;
     syncSettings();
   }
   function syncSettings() {
-    el('plane-fuel-label').textContent = el('plane-fuel').value + '%';
+    const entry = editingEntry(), a = aircraftOf(entry), caps = a?.manual_controls || {};
+    for (const id of ['fuel', 'booster-fuel', 'sweep', 'flaps', 'oil-radiator', 'radiator']) el(`plane-${id}-label`).textContent = el('plane-' + id).value + '%';
     el('plane-throttle-label').textContent = el('plane-throttle').value + '%';
+    el('plane-sweep-field').hidden = !a?.has_sweep;
+    el('plane-flaps-field').hidden = !a?.has_flaps;
+    for (const button of el('plane-flap-modes').children) {
+      const percent = a?.flaps?.modes[button.dataset.flapMode];
+      button.disabled = percent == null; button.setAttribute('aria-pressed', String(!button.disabled && +el('plane-flaps').value === Math.round(percent)));
+    }
+    const fitted = !!entry && boostersFitted(entry.aircraft_id, a, entry.c, entry.version);
+    el('plane-booster-fuel-field').hidden = !fitted || !('booster_fuel_percent' in state.meta.defaults);
+    el('plane-boosters-field').hidden = !fitted || +el('plane-booster-fuel').value === 0;
+    el('plane-manual-field').hidden = !a || ['jet', 'rocket'].includes(a.propulsion);
+    el('plane-manual-settings').hidden = !el('plane-manual').checked;
+    el('plane-pitch-field').hidden = !caps.propeller_pitch; el('plane-pitch-auto-field').hidden = !caps.propeller_auto;
+    const auto = !caps.propeller_pitch || !!caps.propeller_auto && el('plane-pitch-auto').checked;
+    el('plane-pitch').disabled = auto; el('plane-pitch-label').textContent = auto ? 'Automatic' : el('plane-pitch').value + '%';
+    el('plane-pitch-name').textContent = caps.pitch_kind === 'RPM governor' ? 'Propeller RPM setting' : caps.pitch_kind === 'Blade angle' ? 'Propeller blade-angle setting' : 'Propeller control';
+    el('plane-oil-radiator-field').hidden = !caps.oil_radiator; el('plane-radiator-field').hidden = !caps.radiator;
+    el('plane-radiator-name').textContent = caps.common_radiator ? 'Radiator (oil + engine)' : 'Radiator';
   }
   function saveSettings() {
+    const entry = editingEntry(); if (!entry) return;
+    const c = entry.c, number = (id, old) => { const v = Number(el(id).value); return el(id).checkValidity() && Number.isFinite(v) ? v : old; };
+    for (const [id, k] of Object.entries(RANGES)) if (k !== 'booster_fuel_percent' || c[k] !== undefined) c[k] = Number(el('plane-' + id).value);
+    const mode = root.querySelector('input[name=plane-control-mode]:checked')?.value || 'mouse_aim';
+    Object.assign(c, {altitude_m: number('plane-altitude', c.altitude_m), extra_mass_kg: number('plane-mass', c.extra_mass_kg),
+      manual_engine_controls: el('plane-manual').checked, propeller_pitch_auto: el('plane-pitch-auto').checked, boosters: el('plane-boosters').checked,
+      throttle: throttleLever(+el('plane-throttle').value, +el('plane-throttle').max) / 100, afterburner: +el('plane-throttle').value > 100,
+      control_mode: mode, instructor: CONTROL_MODES[mode].instructor, torque_gyro: !CONTROL_MODES[mode].autotrim,
+      ...('autotrim' in state.meta.defaults ? {autotrim: CONTROL_MODES[mode].autotrim} : {}),
+      ...('turn_direction' in state.meta.defaults ? {turn_direction: root.querySelector('input[name=plane-turn]:checked')?.value === 'right' ? 'right' : 'left'} : {})});
+    if (!aircraftOf(entry)?.has_flaps) c.flaps_percent = 0;
     syncSettings();
-    const entry = entries.find(e => e.id === editing); if (!entry) return;
-    entry.throttle = el('plane-throttle').value;
-    const mass = Number(el('plane-mass').value);
-    Object.assign(entry.c, {fuel_percent: Number(el('plane-fuel').value),
-      extra_mass_kg: el('plane-mass').checkValidity() && Number.isFinite(mass) ? mass : entry.c.extra_mass_kg});
-    el('plane-apply-status').textContent = '';
+    el('plane-apply-status').textContent = ''; updateForm();
   }
-  for (const id of ['plane-fuel', 'plane-throttle', 'plane-mass']) el(id).addEventListener('input', saveSettings);
+  el('plane-dialog').addEventListener('input', event => { if (event.target.id !== 'plane-vehicle') saveSettings(); });
+  el('plane-flap-modes').addEventListener('click', event => {
+    const button = event.target.closest('[data-flap-mode]'), entry = editingEntry();
+    if (!button || button.disabled || !entry) return;
+    el('plane-flaps').value = Math.round(aircraftOf(entry).flaps.modes[button.dataset.flapMode]); saveSettings();
+  });
   el('plane-vehicle').addEventListener('change', () => {
     // Each armament variant has its own pylons and presets (as the EM page).
-    const entry = entries.find(e => e.id === editing); if (!entry) return;
-    entry.c = massSettings(entry.aircraft_id, {...entry.c, ammunition_vehicle: el('plane-vehicle').value, loadout: '', stores_released: false}, entry.version);
-    showLoadoutSummary(entry);
+    const entry = editingEntry(); if (!entry) return;
+    entry.c = settingsFor(entry.aircraft_id, {...entry.c, ammunition_vehicle: el('plane-vehicle').value, loadout: '', stores_released: false}, entry.version);
+    showLoadoutSummary(entry); syncSettings();
   });
   async function showLoadoutSummary(entry) {
     const a = aircraftOf(entry), c = entry.c;
@@ -189,13 +245,12 @@
   });
   el('plane-apply-all').addEventListener('click', () => {
     // As the EM page: every setting to every entry; a loadout and armament variant only to the same aircraft.
-    const source = entries.find(e => e.id === editing); if (!source || entries.length < 2) return;
+    const source = editingEntry(); if (!source || entries.length < 2) return;
     saveSettings();
     for (const entry of entries) {
       if (entry === source) continue;
       const same = entry.aircraft_id === source.aircraft_id;
-      entry.c = massSettings(entry.aircraft_id, same ? structuredClone(source.c) : {...source.c, loadout: '', stores_released: false, ammunition_vehicle: ''}, entry.version);
-      entry.throttle = String(Math.min(+source.throttle, +full(entry.aircraft_id, entry.version)));
+      entry.c = settingsFor(entry.aircraft_id, same ? source.c : {...source.c, loadout: '', stores_released: false, ammunition_vehicle: ''}, entry.version);
     }
     el('plane-apply-status').textContent = `Applied to all ${entries.length} aircraft.`;
   });
@@ -206,17 +261,10 @@
   el('plane-search').addEventListener('keydown', event => { if (event.key === 'Enter') event.preventDefault(); });
 
   // ---- Form -----------------------------------------------------------------------------
-  function updateForm() {
-    const input = el('plane-altitude'), invalid = !input.checkValidity();
-    el('plane-ready').textContent = invalid && entries.length ? `Altitude: ${input.validationMessage}` : '';
-    el('plane-ready').hidden = !el('plane-ready').textContent;
-    el('plane-run').disabled = running || !catalog() || !entries.length || invalid;
-  }
-  el('plane-form').addEventListener('input', event => { if (event.target.type === 'number') updateForm(); });
+  function updateForm() { el('plane-run').disabled = running || !catalog() || !entries.length; }
   el('plane-reset').addEventListener('click', () => {
     if (running) return;
-    el('plane-altitude').value = defaults.altitude;
-    for (const e of entries) Object.assign(e, {throttle: full(e.aircraft_id, e.version), c: massSettings(e.aircraft_id, null, e.version)});
+    for (const e of entries) e.c = settingsFor(e.aircraft_id, null, e.version);
     el('plane-search').value = ''; renderEntries(); filter(); updateForm(); render();
   });
 
@@ -229,16 +277,16 @@
   }
   el('plane-form').addEventListener('submit', async event => {
     event.preventDefault(); if (running || !entries.length) return;
-    const wanted = [...entries], run = {altitude: Number(el('plane-altitude').value)};
+    const wanted = [...entries];
     showError(''); busy(true);
     try {
       for (const [i, entry] of wanted.entries()) {
-        const id = key(entry, run);
+        const id = key(entry);
         if (!results.has(id)) results.set(id, await api('/api/plane', {method: 'POST', headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify(body(entry, run))}, entry.version));
+          body: JSON.stringify(body(entry))}, entry.version));
         el('plane-run').style.setProperty('--progress', `${(i + 1) / wanted.length * 100}%`);
       }
-      shown = {...run, entries: wanted.map(e => structuredClone(e))};
+      shown = {entries: wanted.map(e => structuredClone(e))};
       render();
       window.GameVersions?.changes(el('plane-version-changes'), wanted.map(e => ({id: e.aircraft_id, kind: 'fm', version: e.version, name: cleanName(aircraftOf(e)?.name || e.aircraft_id)})));
     } catch (error) { showError(error.message); }
@@ -251,17 +299,20 @@
     if (!shown) return [];
     return shown.entries.map(e => {
       const index = entries.findIndex(x => x.id === e.id);
-      return index < 0 ? null : {entry: e, index, color: entryColors[index], result: results.get(key(e, shown))};
+      return index < 0 ? null : {entry: e, index, color: entryColors[index], result: results.get(key(e))};
     }).filter(d => d?.result);
   }
   const entryName = d => `${cleanName(d.result.name)} · ${d.index + 1}${versionSuffix(d.entry)}`;
   function render() {
-    const list = displayed(), flapped = list.filter(d => d.result.flaps.available);
-    el('plane-empty').hidden = !!list.length; el('plane-tables').hidden = !list.length; el('plane-charts').hidden = !flapped.length;
-    if (!flapped.length && el('plane-flaps-chart').classList.contains('js-plotly-plot')) Plotly.purge(el('plane-flaps-chart'));
+    const list = displayed(), flapped = list.filter(d => d.result.flaps.available), cooled = list.filter(d => d.result.radiators);
+    el('plane-empty').hidden = !!list.length; el('plane-tables').hidden = !list.length; el('plane-charts').hidden = !flapped.length && !cooled.length;
+    el('plane-flaps-card').hidden = !flapped.length; el('plane-radiator-cards').hidden = !cooled.length;
+    for (const [id, on] of [['plane-flaps-chart', flapped.length], ['plane-factor-chart', cooled.length], ['plane-drag-chart', cooled.length]])
+      if (!on && el(id).classList.contains('js-plotly-plot')) Plotly.purge(el(id));
     if (!list.length) return;
     renderTables(list);
     if (flapped.length) renderFlaps(flapped);
+    if (cooled.length) renderRadiators(cooled);
   }
 
   // One sheet (Leo, 2026-12-10: five separate tables read as messy): a label column and one column per aircraft of the
@@ -334,9 +385,27 @@
       }
     }
     const layout = layoutBase(traces, 'flaps');
-    layout.xaxis = {...axisStyle, title: {text: `Forward IAS (km/h) · ${fmt(shown.altitude, 0)} m`, standoff: 8, font: {size: 13}}, rangemode: 'tozero'};
+    layout.xaxis = {...axisStyle, title: {text: 'Forward IAS (km/h)', standoff: 8, font: {size: 13}}, rangemode: 'tozero'};
     layout.yaxis = {...axisStyle, title: {text: 'Flap extension (%)', standoff: 8, font: {size: 13}}, range: [0, 104]};
     draw('plane-flaps-chart', list, traces, layout, 'flap-speeds');
+  }
+  // Radiators (Leo, 2026-12-10; the engine settings calculator's curves): against opening, each pilot-controlled
+  // radiator's factor k on the engine's cooling coefficient and the drag coefficient it adds. The engine's radiator
+  // (water or cylinder head) solid, the oil radiator dashed, in the aircraft's colour.
+  function renderRadiators(list) {
+    for (const [id, pick, title, digits, name] of [['plane-factor-chart', c => c.factor, 'Cooling factor k', 3, 'radiator-factor'], ['plane-drag-chart', c => c.drag, 'Drag coefficient', 5, 'radiator-drag']]) {
+      const traces = [];
+      for (const d of list) for (const c of d.result.radiators.curves) {
+        const y = pick(c); if (!y) continue;
+        const label = `${entryName(d)} · ${c.label.toLowerCase()}`;
+        traces.push({type: 'scatter', mode: 'lines', x: d.result.radiators.opening_percent, y, name: label, line: {color: d.color, width: 2.4, dash: c.channel === 'oil' ? 'dash' : 'solid'},
+          hoverlabel: {bordercolor: d.color}, hovertemplate: `%{y:.${digits}f} · %{x:.0f}% open<extra>${escapeText(label)}</extra>`});
+      }
+      const layout = layoutBase(traces, name);
+      layout.xaxis = {...axisStyle, title: {text: 'Radiator open (%)', standoff: 8, font: {size: 13}}, range: [0, 100], dtick: 25};
+      layout.yaxis = {...axisStyle, title: {text: title, standoff: 8, font: {size: 13}}, rangemode: id === 'plane-drag-chart' ? 'tozero' : 'normal'};
+      draw(id, list, traces, layout, name);
+    }
   }
   function download() {
     const list = displayed(); if (!list.length) return;
@@ -353,7 +422,7 @@
     if (event.detail === 'plane' && catalog())
       sidebarRows.aircraft = entries.map(({id, aircraft_id, version}) => ({id, aircraft_id, ...(version ? {version} : {})}));
   });
-  const resize = () => { const chart = el('plane-flaps-chart'); if (chart.data && chart.clientWidth) Plotly.Plots.resize(chart); };
+  const resize = () => { for (const id of ['plane-flaps-chart', 'plane-factor-chart', 'plane-drag-chart']) { const chart = el(id); if (chart.data && chart.clientWidth) Plotly.Plots.resize(chart); } };
   document.addEventListener('tool-tab-change', event => {
     if (event.detail !== 'plane') return;
     if (sidebarRows.aircraft && catalog()) {
@@ -361,8 +430,9 @@
       entries = sidebarRows.aircraft.map(row => {
         const old = previous.get(row.id);
         if (old && old.version === row.version) return old;
+        // A row new to this page takes the settings it has on the EM page (app.js state.conditions), else the defaults.
         return {id: row.id, aircraft_id: row.aircraft_id, ...(row.version ? {version: row.version} : {}),
-          throttle: String(Math.min(+(old?.throttle ?? 110), +full(row.aircraft_id, row.version))), c: massSettings(row.aircraft_id, old?.c, row.version)};
+          c: settingsFor(row.aircraft_id, old?.c || state.conditions?.[row.id], row.version)};
       });
       if (!entries.some(e => e.id === editing)) editing = null;
       renderEntries(); filter(); updateForm(); render();

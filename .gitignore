@@ -191,6 +191,11 @@
 !/scripts/engine_performance.py
 !/scripts/engine_surface.py
 !/scripts/plane_info.py
+!/scripts/engine_ratings.py
+!/scripts/thermal_core.py
+!/scripts/thermal_counters.py
+!/scripts/thermal_properties.py
+!/scripts/thermal_validated.py
 !/scripts/engine_commands.py
 !/scripts/engine_supply.py
 !/scripts/flap_model.py

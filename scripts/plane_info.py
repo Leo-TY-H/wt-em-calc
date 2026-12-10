@@ -1,5 +1,16 @@
 """Plane info page (Leo, 2026-11-19): key mass, aerodynamic and propulsion figures of one aircraft at its settings, its
-flap speed curves (report only; no solver changes).
+flap speed curves and its radiator curves (report only; no solver changes).
+
+Settings (Leo, 2026-12-10: "enable the full aircraft settings menu"): the EM page's own per-aircraft settings, as its
+popup sends them (altitude, fuel, throttle, flaps, wing sweep, manual engine controls with propeller pitch and
+radiators, boosters, loadout, control mode, turn direction, additional mass); every figure is calculated with them.
+In the functions below `mass` is the JSON text of all of them but altitude and throttle (the name is the engine
+page's, whose solver takes it and passes every key to em_solver.settings).
+
+Radiator curves (Leo, 2026-12-10: "radiator drag and k curves"; the engine settings calculator's, engine_ratings):
+each pilot-controlled radiator's factor k on the engine's cooling coefficient against its opening
+(engine_ratings.radiator_factor, the game's thermal law), and the drag coefficient it adds, Aerodynamics.RadiatorCd or
+OilRadiatorCd times the opening (wing_model.drag_terms).
 
 Figures: the flight model's own values as the solver loads them (fully upgraded, as the catalog applies every
 modification); masses and inertia are the solver's mass state at the settings; polar values are the wing polar the
@@ -41,20 +52,16 @@ import time
 from functools import lru_cache
 
 from component_assembly import f32
-from em_solver import AIRCRAFT, MAX_ALTITUDE_M, settings
+from em_solver import AIRCRAFT, settings
 
-MASS = ('fuel_percent', 'extra_mass_kg', 'loadout', 'stores_released', 'default_ammunition', 'ammunition_vehicle', 'boosters',
-        'booster_fuel_percent')
 PROPS = ('piston', 'turboprop', 'mixed')
 
 
 def solver(name, altitude, throttle, mass='{}'):
-    """The EM chart's solver at these settings (Mouse aim: Instructor and autotrim on), as engine_performance.solver
-    builds it, with the compiled evaluator."""
+    """The EM chart's solver at these settings, as engine_performance.solver builds it, with the compiled evaluator."""
     import em_march_native
     from em_stationary_baseline import BaselineSolver
-    extra = dict(json.loads(mass), altitude_m=float(altitude), throttle=throttle / 100., afterburner=throttle > 100.,
-                 flaps_percent=0.)
+    extra = dict(json.loads(mass), altitude_m=float(altitude), throttle=throttle / 100., afterburner=throttle > 100.)
     chart = BaselineSolver(name, settings(dict(aircraft=[name], sideslip_recovery=False, **extra)))
     em_march_native.attach(chart)
     return chart
@@ -203,10 +210,11 @@ def limit_figures(chart, entry, profile):
     return section('LIMITS', rows)
 
 
-def level_curve(name, altitude, throttle, mass, speeds):
-    """The solved rows of the engine page's 1 g level-flight sweep over true airspeed (its refinement follows SEP)."""
+def level_curve(name, altitude, throttle, pitch, mass, speeds):
+    """The solved rows of the engine page's 1 g level-flight sweep over true airspeed (its refinement follows SEP).
+    pitch: the manual propeller setting in percent, or None for automatic control (as the engine page asks)."""
     from engine_performance import compute as engine_sweep
-    result = engine_sweep(name, float(altitude), 300., float(throttle), None, None, 'speed', True, mass, None, speeds, 'sep')
+    result = engine_sweep(name, float(altitude), 300., float(throttle), pitch, None, 'speed', True, mass, None, speeds, 'sep')
     return [r for r in result['modes'][0]['speed'] if r.get('solved') and r.get('ps_mps') is not None]
 
 
@@ -231,12 +239,12 @@ def sustained_turn(name, altitude, throttle, mass, top_kmh):
     return max(best) if best else None
 
 
-def performance_figures(name, altitude, throttle, mass, has_flaps, lock):
+def performance_figures(name, altitude, throttle, pitch, mass, has_flaps, lock):
     """(section, best-climb row): top speed, best climb, best sustained turn and stall speed; a row is left out where
     its calculation finds nothing. lock: the solver lock, held here only around the EM chart (the level-flight sweeps
     hold it themselves). The best-climb row is the level-flight state the Propulsion table reads, or None."""
     rows = []
-    try:curve = level_curve(name, altitude, throttle, mass, (0., 4000.))
+    try:curve = level_curve(name, altitude, throttle, pitch, mass, (0., 4000.))
     except ValueError:curve = []
     top = best = None
     if curve:
@@ -257,12 +265,16 @@ def performance_figures(name, altitude, throttle, mass, has_flaps, lock):
     except (ValueError, KeyError, IndexError):turn = None
     if turn:rows.append(figure('Best sustained turn', turn[0], '°/s', 1, note=f'at {turn[1]:,.0f} km/h TAS'))
     if curve:
-        stall = [curve[0]['ias_kmh']]
-        if has_flaps:
-            try:flapped = level_curve(name, altitude, throttle, json.dumps(dict(json.loads(mass), flaps_percent=100.), sort_keys=True),
-                                      (0., math.ceil(curve[0]['speed_kmh'] * 1.15 + 20.)))
-            except ValueError:flapped = []
-            stall.append(flapped[0]['ias_kmh'] if flapped else None)
+        # Flaps up and fully down whatever the flap setting: the curve above where it is that setting, else a short sweep.
+        selected, stall = float(json.loads(mass).get('flaps_percent', 0.)), []
+        for flaps in (0., 100.) if has_flaps else (0.,):
+            if flaps == selected:
+                stall.append(curve[0]['ias_kmh'])
+                continue
+            try:other = level_curve(name, altitude, throttle, pitch, json.dumps(dict(json.loads(mass), flaps_percent=flaps), sort_keys=True),
+                                    (0., math.ceil(curve[0]['speed_kmh'] * 1.3 + 30.)))
+            except ValueError:other = []
+            stall.append(other[0]['ias_kmh'] if other else None)
         rows.append(figure('Stall speed · clean / full flaps', stall, 'km/h IAS'))
     return section('PERFORMANCE', rows), best
 
@@ -272,7 +284,7 @@ GEAR_EXACT_M = 10      # a gear change is placed within this many metres
 GEAR_TOP_M = 15000
 
 
-def gear_changes(name, throttle, mass, ias_kmh):
+def gear_changes(name, throttle, pitch, mass, ias_kmh):
     """[(gear number, altitude in m where it takes over)] along a climb at this IAS and throttle: the engine page's
     engine state (nose on the flight path, automatic gear selection) at whole metres and whole km/h of true airspeed.
     Only shifts up to a gear not used below are listed (far above its last gear's height the selection can fall back
@@ -280,7 +292,7 @@ def gear_changes(name, throttle, mass, ias_kmh):
     from engine_performance import point
     def gears(height):
         tas = round(ias_kmh / ias_factor(float(height)))
-        try:row = point(name, float(height), float(tas), float(throttle), None, None, 'speed', False, mass)
+        try:row = point(name, float(height), float(tas), float(throttle), pitch, None, 'speed', False, mass)
         except ValueError:return None
         return tuple(row['gear']) if row and row.get('solved') and row.get('gear') else None
     out, low, state = [], 0, gears(0)
@@ -302,7 +314,7 @@ def gear_changes(name, throttle, mass, ias_kmh):
     return out
 
 
-def propulsion_figures(chart, entry, name, throttle, mass, best):
+def propulsion_figures(chart, entry, name, throttle, pitch, mass, best):
     """Power or thrust and its ratio to weight in the best-climb state, and the supercharger gear changes of that climb."""
     if best is None:return section('PROPULSION AT BEST CLIMB SPEED', [])
     total, rows = float(chart.mass['mass']), []
@@ -313,22 +325,45 @@ def propulsion_figures(chart, entry, name, throttle, mass, best):
         rows += [figure('Power', power, 'hp'), figure('Power / weight', power / total, 'hp/kg', 3)]
         from jet_catalog import engines
         staged = any(int(scalar(e.get('Compressor', {}).get('NumSteps'), 1)) > 1 for _, e in engines(chart.fm))
-        try:changes = gear_changes(name, throttle, mass, best['ias_kmh']) if staged else []
+        try:changes = gear_changes(name, throttle, pitch, mass, best['ias_kmh']) if staged else []
         except (ValueError, KeyError, IndexError):changes = []
         for gear, height in changes:rows.append(figure(f'Supercharger gear {gear} from', height, 'm'))
     return section('PROPULSION AT BEST CLIMB SPEED', rows)
 
 
+def radiators(name):
+    """The radiator curves of one aircraft: dict(opening_percent, curves: [{channel 'water' | 'oil', label, factor: k per
+    opening, drag: the drag coefficient per opening}]) for every radiator the pilot controls, or None without one."""
+    from engine_ratings import DATA_ERRORS, limits
+    try:result = limits(name)
+    except (OSError, *DATA_ERRORS):return None
+    cd, curves, seen = result.get('radiator_cd') or [None, None], [], set()
+    for engine in result.get('engines', ()):
+        radiator = engine.get('radiator')
+        if not radiator:continue
+        for n, channel in enumerate(radiator['channels']):
+            factor = [float(v) for v in radiator['factor'][n]]
+            label = engine['channels'][channel]['label']
+            # Engines that differ only elsewhere draw one line per radiator.
+            identity = (channel, label, tuple(factor))
+            if identity in seen:continue
+            seen.add(identity)
+            drag = None if cd[channel] is None else [float(cd[channel]) * x / 100. for x in radiator['opening_percent']]
+            curves.append(dict(channel='oil' if channel else 'water', label=label, factor=factor, drag=drag))
+    if not curves:return None
+    return dict(opening_percent=[float(x) for x in next(e['radiator'] for e in result['engines'] if e.get('radiator'))['opening_percent']], curves=curves)
+
+
 @lru_cache(maxsize=64)
-def compute(name, altitude, throttle, mass='{}'):
+def compute(name, altitude, throttle, pitch=None, mass='{}'):
     from engine_performance import LOCK
     entry = AIRCRAFT[name]
     if not entry.get('supported'):raise ValueError(entry.get('reason') or 'Aircraft not supported')
     started = time.perf_counter()
     # The level-flight sweeps take the engine page's lock themselves (it is not re-entrant); the rest runs under it here.
-    performance, best = performance_figures(name, altitude, throttle, mass, bool(entry.get('has_flaps')), LOCK)
+    performance, best = performance_figures(name, altitude, throttle, pitch, mass, bool(entry.get('has_flaps')), LOCK)
     with LOCK:chart = solver(name, altitude, throttle, mass)
-    propulsion = propulsion_figures(chart, entry, name, throttle, mass, best)
+    propulsion = propulsion_figures(chart, entry, name, throttle, pitch, mass, best)
     with LOCK:
         profile = entry['flaps']
         limits, detents = flap_limits(profile, altitude)
@@ -339,25 +374,29 @@ def compute(name, altitude, throttle, mass='{}'):
                                           limit_figures(chart, entry, profile)) if s['rows']],
                     flaps=dict(available=bool(profile['available']), limits=limits, detents=detents,
                                ias_per_mach=float(speed_of_sound(altitude)) * 3.6 * ias_factor(altitude)),
-                    elapsed_s=time.perf_counter() - started)
+                    radiators=radiators(name), elapsed_s=time.perf_counter() - started)
 
 
 def request(body):
-    """POST /api/plane: {aircraft, altitude_m, throttle, mass: {fuel_percent, extra_mass_kg, loadout, stores_released,
-    default_ammunition, ammunition_vehicle, boosters, booster_fuel_percent}}."""
-    known = {'aircraft', 'altitude_m', 'throttle', 'mass'}
+    """POST /api/plane: {aircraft, settings}: settings are the EM page's per-aircraft settings (what its entries carry:
+    altitude_m, throttle as a lever fraction with afterburner, fuel_percent, flaps_percent, sweep_percent, the manual
+    engine controls, boosters, loadout, control mode switches, turn_direction, extra_mass_kg, ...)."""
+    known = {'aircraft', 'settings'}
     if set(body) - known:raise ValueError('Unknown field: ' + ', '.join(sorted(set(body) - known)))
     name = body.get('aircraft')
     if not isinstance(name, str) or name not in AIRCRAFT:raise ValueError('Unknown aircraft')
-    def number(key, default, low, high):
-        v = body.get(key, default)
-        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or not low <= v <= high:
-            raise ValueError(key + ' out of range')
-        return float(v)
-    altitude, throttle = number('altitude_m', 0., 0., float(MAX_ALTITUDE_M)), number('throttle', 110., 0., 110.)
+    raw = body.get('settings', {})
+    if not isinstance(raw, dict) or set(raw) & {'aircraft', 'entries', 'aircraft_settings'}:raise ValueError('settings must be one aircraft\'s settings')
+    # settings() checks every key and value (ValueError); the solvers then build from the same keys.
+    config = settings(dict(raw, aircraft=[name]))
+    altitude, throttle = float(config['altitude_m']), float(config['throttle']) * 100.
     from engine_performance import without_wep
     if throttle > 100. and name in without_wep():raise ValueError('This aircraft has no WEP: throttle up to 100%')
-    mass = body.get('mass', {})
-    if not isinstance(mass, dict) or set(mass) - set(MASS):raise ValueError('Unknown mass setting')
-    # settings() checks every value when the solver is built; the text is canonical so equal settings share a result.
-    return compute(name, altitude, throttle, json.dumps(mass, sort_keys=True))
+    # The manual propeller setting as the engine page asks for it: only with manual engine controls, automatic control
+    # off and a lever on this aircraft.
+    lever = bool(AIRCRAFT[name].get('manual_controls', {}).get('propeller_pitch'))
+    pitch = (float(config['propeller_pitch_percent']) if lever and config.get('manual_engine_controls') and not config.get('propeller_pitch_auto', True)
+             else None)
+    extra = {k: v for k, v in raw.items() if k not in ('altitude_m', 'throttle', 'afterburner')}
+    # The text is canonical so equal settings share a result.
+    return compute(name, altitude, throttle, pitch, json.dumps(extra, sort_keys=True))
