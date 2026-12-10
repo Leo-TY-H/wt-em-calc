@@ -187,6 +187,7 @@
 !/scripts/em_uncorrected.py
 !/scripts/em_workers.py
 !/scripts/engine_performance.py
+!/scripts/climb_state.py
 !/scripts/engine_surface.py
 !/scripts/engine_commands.py
 !/scripts/engine_supply.py

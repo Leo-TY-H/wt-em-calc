@@ -9,7 +9,7 @@
   if (!root) return;
   const MAX = 8, PROPS = ['piston', 'turboprop', 'mixed'];
   // Ranges (Leo, 2026-10-28): true airspeed 0-800 km/h for propeller aircraft, 0-1,300 with a jet added; altitude 0-10 km.
-  const defaults = {altitude: 1000, speed: 300, axis: 'altitude', quantity: 'power', altitudes: [0, 10000]};
+  const defaults = {altitude: 1000, speed: 300, axis: 'altitude', quantity: 'power', altitudes: [0, 10000], pitch: 15};
   // y(row, result): the plotted value of a sweep row (engine or propeller 1 where there are several; the details list
   // them all). base: the sweep a plot is drawn from, when it is another plot's over the aircraft's mass.
   const QUANTITIES = {
@@ -25,6 +25,8 @@
     // shaft power, jets' and turboprops' (turbine) TSFC and rockets' fuel flow against throttle.
     sfc: {label: 'SFC', y: r => r.bsfc ?? r.tsfc, sweep: 'sfc'},
     // 1 g level flight (Leo, 2026-10-28): the EM plotter's point solve, not the engine at angle of attack 0.
+    // With 'Hold pitch angle' (Leo, 2026-12-10): the steady climb with the nose held that far above the horizon
+    // (scripts/climb_state.py) instead of level flight, and a second line for its climb rate.
     sep: {label: 'SEP', title: 'SEP in level flight (m/s)', y: r => r.ps_mps, digits: 2, unit: ' m/s', level: true},
     // The mixture lever settings that give full power (Leo, 2026-11-08; engine_performance.mixture_band): a band from
     // the leanest (lean) to the richest (y), with the power left at 100% (power).
@@ -54,6 +56,8 @@
     ${range('engine-altitude-range', 'Altitude range', 'm', 'altitude', defaults.altitudes, 30000)}
     ${field('engine-altitude', 'Altitude', 'm', defaults.altitude, 0, 30000)}
     ${range('engine-speed-range', 'True airspeed range', 'km/h', 'true airspeed', [0, 800], '')}
+    <div id="engine-climb-field" hidden><label class="check-row"><input id="engine-climb" type="checkbox"> Hold pitch angle</label>
+      ${field('engine-climb-pitch', 'Pitch angle', '°', defaults.pitch, -30, 90)}</div>
     <div class="sidebar-actions"><p id="engine-ready" class="hint" hidden></p>
       <div class="action-row"><button id="engine-run" class="primary-button" type="submit" disabled>Calculate</button><button id="engine-reset" class="secondary-button reset-button" type="button">Reset</button></div></div>
   </form></aside>
@@ -103,12 +107,13 @@
   const aircraftOf = entry => metaOf(entry.version)?.aircraft?.[entry.aircraft_id] ?? catalog()?.[entry.aircraft_id];
   const versionSuffix = e => window.GameVersions?.enabled() && (e.version || shown?.entries.some(x => x.version)) ? ` · ${e.version || GameVersions.default}` : '';
   // One sweep per calculation (Leo, 2026-10-28: the plot is chosen in the sidebar before Calculate).
-  // run: {axis, level, altitude, speed, altitudes, speeds}; the fixed value and range the axis does not use stay out of
-  // the request and the cache key. quantity: the plot asked for; the server refines only that curve and reuses points it
+  // run: {axis, level, altitude, speed, altitudes, speeds, climb}; the fixed value and range the axis does not use stay
+  // out of the request and the cache key, and so does the pitch angle (climb) unless it is held. quantity: the plot asked for; the server refines only that curve and reuses points it
   // has solved (Leo, 2026-10-29).
   const body = (entry, run) => ({aircraft: entry.aircraft_id, sweep: run.axis, level: run.level, quantity: QUANTITIES[run.quantity].base || run.quantity,
     altitude_m: run.axis === 'speed' ? run.altitude : 0, speed_kmh: run.axis === 'altitude' ? run.speed : 300,
     ...(run.axis === 'altitude' && {altitude_range: run.altitudes}), ...(run.axis === 'speed' && {speed_range: run.speeds}),
+    ...(run.level && run.climb != null && {climb_pitch: run.climb}),
     // SFC covers every throttle setting: the entry's own throttle plays no part.
     throttle: run.axis === 'sfc' ? +full(entry.aircraft_id, entry.version) : +entry.throttle, pitch: entry.pitch === 'auto' ? 'auto' : +entry.pitch, mass: entry.c});
   const key = (entry, run) => JSON.stringify({...body(entry, run), version: entry.version});
@@ -322,6 +327,7 @@
     el('engine-axis-field').hidden = sfc;
     el('engine-speed-field').hidden = sfc || axis !== 'altitude'; el('engine-altitude-field').hidden = sfc || axis !== 'speed';
     el('engine-altitude-range-field').hidden = sfc || axis === 'speed'; el('engine-speed-range-field').hidden = sfc || axis === 'altitude';
+    el('engine-climb-field').hidden = !levelPlot(); el('engine-climb-pitch-field').hidden = !el('engine-climb').checked;
   }
   let speedRangeEdited = false;
   const defaultTopSpeed = () => entries.some(e => !propeller(aircraftOf(e))) ? 1300 : 800;
@@ -338,7 +344,7 @@
     if (!speedRangeEdited) el('engine-speed-range-max').value = defaultTopSpeed();
     for (const id of ['engine-altitude-range', 'engine-speed-range'])
       el(id + '-max').setCustomValidity(value(id + '-max') > value(id + '-min') ? '' : 'must exceed the minimum');
-    const invalid = ['engine-speed', 'engine-altitude', 'engine-altitude-range-min', 'engine-altitude-range-max', 'engine-speed-range-min', 'engine-speed-range-max']
+    const invalid = ['engine-speed', 'engine-altitude', 'engine-altitude-range-min', 'engine-altitude-range-max', 'engine-speed-range-min', 'engine-speed-range-max', 'engine-climb-pitch']
       .map(el).find(input => !input.closest('[hidden]') && !input.checkValidity());
     el('engine-ready').textContent = invalid && entries.length ? `${invalid.getAttribute('aria-label')}: ${invalid.validationMessage}` : '';
     el('engine-ready').hidden = !el('engine-ready').textContent;
@@ -346,6 +352,7 @@
   }
   // The x axis takes effect at the next Calculate; the plotted quantity redraws at once from the calculated sweep.
   root.querySelectorAll('input[name=engine-axis]').forEach(input => input.addEventListener('change', axisControls));
+  el('engine-climb').addEventListener('change', () => { axisControls(); updateForm(); });
   // Engine quantities share one calculation; SEP is another (level flight), so switching to or from it waits for Calculate.
   el('engine-quantity').addEventListener('change', () => { axisControls(); updateForm(); if (shown && group(el('engine-quantity').value) === shown.group) render(); });
   el('engine-form').addEventListener('input', event => {
@@ -358,7 +365,7 @@
     [el('engine-altitude-range-min').value, el('engine-altitude-range-max').value] = defaults.altitudes;
     el('engine-speed-range-min').value = 0; speedRangeEdited = false;
     root.querySelector(`input[name=engine-axis][value=${defaults.axis}]`).checked = true;
-    el('engine-quantity').value = defaults.quantity;
+    el('engine-quantity').value = defaults.quantity; el('engine-climb').checked = false; el('engine-climb-pitch').value = defaults.pitch;
     for (const e of entries) Object.assign(e, FRESH, {throttle: full(e.aircraft_id), c: massSettings(e.aircraft_id)});
     el('engine-search').value = ''; axisControls(); renderEntries(); filter(); updateForm(); render();
   });
@@ -374,7 +381,8 @@
     event.preventDefault(); if (running || !entries.length) return;
     const quantity = el('engine-quantity').value, axis = QUANTITIES[quantity].sweep || checked('engine-axis'), wanted = [...entries];
     const run = {axis, level: levelPlot(), group: group(quantity), quantity, altitude: value('engine-altitude'), speed: value('engine-speed'),
-      altitudes: rangeOf('engine-altitude-range'), speeds: rangeOf('engine-speed-range')};
+      altitudes: rangeOf('engine-altitude-range'), speeds: rangeOf('engine-speed-range'),
+      climb: levelPlot() && el('engine-climb').checked ? value('engine-climb-pitch') : null};
     showError(''); busy(true);
     try {
       for (const [i, entry] of wanted.entries()) {
@@ -416,6 +424,9 @@
     // Mixture stays chosen without a lever to show: the plot says which aircraft have none.
     if (!available(q, list) && q !== 'mixture') { q = shown.level ? 'sep' : 'thrust'; el('engine-quantity').value = q; }
     const axis = shown.axis, quantity = QUANTITIES[q], x = AXES[axis], traces = [], noLever = new Set(), older = new Set();
+    // A held pitch angle: SEP of the climb, its climb rate dashed, and a ring where the two cross (no acceleration
+    // along the path: at that pitch the aircraft settles there).
+    const climbing = q === 'sep' && shown.climb != null, rings = [];
     for (const d of list) {
       const modes = d.result.modes;
       for (const mode of modes) {
@@ -431,7 +442,8 @@
         // segments (the refinement keeps them within 0.05% of the plotted range); a click solves the exact point.
         // Each series sampled the same way: the plotted value, and for the mixture band its lean edge, the power at 100%
         // and the full-power piece above a gap (null where there is none).
-        const series = [y, ...(quantity.band ? [quantity.lean, quantity.power, quantity.upperLean, quantity.upperRich].map(value) : [])];
+        const series = [y, ...(quantity.band ? [quantity.lean, quantity.power, quantity.upperLean, quantity.upperRich].map(value) : []),
+          ...(climbing ? [value(r => r.climb_mps), value(r => r.accel_mps2)] : [])];
         const hx = [], hs = series.map(() => []);
         rows.forEach((r, i) => {
           const x0 = x.x(r), x1 = i + 1 < rows.length ? x.x(rows[i + 1]) : x0;
@@ -448,6 +460,22 @@
         });
         const name = entryName(d), meta = {entry: d.entry.id, mode: mode.key};
         if (quantity.band) { traces.push(...bandTraces(d, name, meta, hx, hs, x.unit)); continue; }
+        if (climbing) {
+          // Hover on either line: SEP, climb rate and acceleration along the path there.
+          const both = hx.map((_, i) => [hs[0][i], hs[1][i], hs[2][i]]);
+          const text = `${escapeText(mode.label)}<br>SEP %{customdata[0]:,.2f} m/s<br>Climb rate %{customdata[1]:,.2f} m/s<br>Acceleration %{customdata[2]:,.2f} m/s²<br>%{x:,.0f}${x.unit}<extra></extra>`;
+          traces.push({type: 'scatter', mode: 'lines', x: hx, y: hs[0], name, meta, line: {color: d.color, width: 2.4}, connectgaps: false,
+            hoverlabel: {bordercolor: d.color}, customdata: both, hovertemplate: text});
+          traces.push({type: 'scatter', mode: 'lines', x: hx, y: hs[1], name: `Climb rate · ${d.index + 1}`, meta, line: {color: d.color, width: 1.8, dash: 'dash'},
+            connectgaps: false, hoverlabel: {bordercolor: d.color}, customdata: both, hovertemplate: text});
+          rows.forEach((r, i) => {
+            const next = rows[i + 1], a = y[i] - r.climb_mps, b = next && y[i + 1] - next.climb_mps;
+            if (!next || !Number.isFinite(a) || !Number.isFinite(b) || a === b || a * b > 0 || !b) return;
+            const t = a / (a - b);
+            rings.push({color: d.color, x: x.x(r) + (x.x(next) - x.x(r)) * t, y: y[i] + (y[i + 1] - y[i]) * t});
+          });
+          continue;
+        }
         traces.push({type: 'scatter', mode: 'lines', x: hx, y: hs[0], name, meta, line: {color: d.color, width: 2.4}, connectgaps: false,
           hoverlabel: {bordercolor: d.color},
           hovertemplate: `${escapeText(mode.label)}<br>%{y:,.${quantity.digits}f}${quantity.unit}<br>%{x:,.0f}${x.unit}<extra></extra>`});
@@ -461,15 +489,21 @@
         }
       }
     }
+    for (const color of new Set(rings.map(r => r.color))) {
+      const own = rings.filter(r => r.color === color);
+      traces.push({type: 'scatter', mode: 'markers', x: own.map(r => r.x), y: own.map(r => r.y), showlegend: false,
+        marker: {color, size: 9, symbol: 'circle-open', line: {width: 2}}, hoverlabel: {bordercolor: color},
+        hovertemplate: `SEP = climb rate<br>%{y:,.2f} m/s<br>%{x:,.0f}${x.unit}<extra></extra>`});
+    }
     const fixed = axis === 'altitude' ? `${fmt(shown.speed, 0)} km/h TAS` : `${fmt(shown.altitude, 0)} m`;
     const axisStyle = {gridcolor: 'rgba(240,240,250,.09)', zeroline: false, tickfont: {size: 12}, separatethousands: true};
     const layout = {paper_bgcolor: '#000', plot_bgcolor: '#000', font: {family: 'WTSymbols, D-DIN, Bahnschrift, DIN Alternate, Segoe UI, sans-serif', color: '#b9b9c4', size: 12},
       margin: {l: 64, r: 22, t: Math.max(40, Math.ceil(traces.filter(t => t.showlegend !== false).length / 2) * 22), b: 54}, hovermode: 'closest',
       hoverlabel: {bgcolor: '#0c0c0f', bordercolor: 'rgba(240,240,250,.35)', font: {color: '#f4f4fc', size: 12}},
       xaxis: {...axisStyle, title: {text: `${x.title} · ${fixed}`, standoff: 8, font: {size: 13}}, range: axis === 'altitude' ? shown.altitudes : shown.speeds},
-      yaxis: {...axisStyle, title: {text: quantity.title, standoff: 8, font: {size: 13}}, rangemode: ['efficiency', 'sep'].includes(q) ? 'normal' : 'tozero', zeroline: !!quantity.level, zerolinecolor: 'rgba(240,240,250,.35)'},
+      yaxis: {...axisStyle, title: {text: climbing ? `SEP and climb rate at ${fmt(shown.climb, 1).replace(/\.0$/, '')}° pitch (m/s)` : quantity.title, standoff: 8, font: {size: 13}}, rangemode: ['efficiency', 'sep'].includes(q) ? 'normal' : 'tozero', zeroline: !!quantity.level, zerolinecolor: 'rgba(240,240,250,.35)'},
       legend: {orientation: 'h', x: 0, y: 1.02, yanchor: 'bottom', font: {size: 12}, bgcolor: 'rgba(0,0,0,0)', itemdoubleclick: false},
-      uirevision: `${axis}-${q}`, dragmode: 'pan', modebar: {bgcolor: 'rgba(0,0,0,0)', color: '#8a8a96', activecolor: '#f0f0fa'}};
+      uirevision: `${axis}-${q}${climbing ? '-climb' : ''}`, dragmode: 'pan', modebar: {bgcolor: 'rgba(0,0,0,0)', color: '#8a8a96', activecolor: '#f0f0fa'}};
     if (quantity.band) {
       // The lever runs from 0 to 120% (the game caps it there); 100% marked. Filled traces would reverse the legend.
       Object.assign(layout.yaxis, {range: [0, 125], ticksuffix: '%', tickvals: [0, 20, 40, 60, 80, 100, 120]});
@@ -588,8 +622,12 @@
     el('engine-inspector').hidden = false;
     el('engine-point-title').textContent = `${cleanName(result.name)} · ${mode.label} · ${fmt(r.altitude_m, 0)} m · ${fmt(r.speed_kmh, 0)} km/h`;
     if (mode.level) {
-      el('engine-point').innerHTML = `<div class="point-grid">${section('LEVEL FLIGHT', [
-        ['SEP', fmt(r.ps_mps, 2) + ' m/s'], ['Angle of attack', fmt(r.alpha_deg, 2) + '°']])}${section('FLIGHT', [
+      const climb = Number.isFinite(r.climb_mps);
+      el('engine-point').innerHTML = `<div class="point-grid">${section(climb ? 'CLIMB' : 'LEVEL FLIGHT', [
+        ['SEP', fmt(r.ps_mps, 2) + ' m/s'], ['Climb rate', climb ? fmt(r.climb_mps, 2) + ' m/s' : null],
+        ['Acceleration', climb && Number.isFinite(r.accel_mps2) ? fmt(r.accel_mps2, 2) + ' m/s²' : null],
+        ['Pitch angle', climb ? fmt(result.climb_pitch_deg, 2) + '°' : null], ['Path angle', climb ? fmt(r.path_deg, 2) + '°' : null],
+        ['Angle of attack', fmt(r.alpha_deg, 2) + '°']])}${section('FLIGHT', [
         ['Altitude', fmt(r.altitude_m, 0) + ' m'], ['True airspeed', fmt(r.speed_kmh, 0) + ' km/h'], ['IAS', fmt(r.ias_kmh, 0) + ' km/h'], ['Mach', fmt(r.mach, 3)]])}${section('ENGINE', [
         ['Throttle', mode.label], ['Thrust', fmt(r.thrust_kgf, 0) + ' kgf'], ['Power', Number.isFinite(r.power_hp) ? fmt(r.power_hp, 0) + ' hp' : null], ['RPM', list(r.rpm, 0)],
         ['Mass', fmt(result.mass_kg, 0) + ' kg']])}</div>`;
@@ -619,7 +657,7 @@
   function download(kind) {
     const list = displayed(); if (!list.length) return;
     const join = v => Array.isArray(v) ? v.map(x => Number.isFinite(x) ? +x.toFixed(4) : x ?? '').join('/') : Number.isFinite(v) ? +v.toFixed(4) : v ?? '';
-    const columns = ['altitude_m', 'speed_kmh', 'ias_kmh', 'mach', 'ps_mps', 'alpha_deg', 'thrust_kgf', 'power_hp', 'engine_power_hp', 'efficiency', 'fuel_kgh', 'engine_fuel_kgh', 'piston_power_hp', 'bsfc', 'turbine_thrust_kgf', 'tsfc', 'rpm', 'pitch_deg', 'pitch_percent', 'manifold_ata', 'gear', 'governor', 'tip_mach', 'mixture_lean_percent', 'mixture_rich_percent', 'mixture_power_percent', 'mixture_upper_lean_percent', 'mixture_upper_rich_percent'];
+    const columns = ['altitude_m', 'speed_kmh', 'ias_kmh', 'mach', 'ps_mps', 'alpha_deg', 'thrust_kgf', 'power_hp', 'engine_power_hp', 'efficiency', 'fuel_kgh', 'engine_fuel_kgh', 'piston_power_hp', 'bsfc', 'turbine_thrust_kgf', 'tsfc', 'rpm', 'pitch_deg', 'pitch_percent', 'manifold_ata', 'gear', 'governor', 'tip_mach', 'mixture_lean_percent', 'mixture_rich_percent', 'mixture_power_percent', 'mixture_upper_lean_percent', 'mixture_upper_rich_percent', 'path_deg', 'climb_mps', 'accel_mps2'];
     // SFC curves: one row per point of each engine's curve.
     const sfcColumns = ['engines', 'shaft_hp', 'bsfc', 'throttle_percent', 'tsfc', 'fuel_kgs'];
     const text = kind === 'json' ? JSON.stringify(list.map(d => ({entry: d.index + 1, propeller_pitch: d.entry.pitch, ...d.result})), null, 1) : shown.axis === 'sfc' ?

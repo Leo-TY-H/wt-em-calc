@@ -9,7 +9,8 @@ BaselineSolver.operating_point at 1 g, angle of attack, bank and controls 0), ke
 chart's propeller admission. Jets: the chart's engine force (EngineEnsemble.vectors). Fuel flow (Leo, 2026-10-29) is
 the game's consumption of each engine in that same state (FUEL-CONSUMPTION-MODEL.md: the piston power-ratio law, the
 turbine scalar of jets and turboprops), summed. Sweeps over altitude at one true airspeed or over true airspeed at one
-altitude; SFC as the fuel laws' own curves.
+altitude; SFC as the fuel laws' own curves. SEP can also be asked for a steady climb with the nose held at a pitch
+angle instead of level flight (Leo, 2026-12-10; climb_state.py): the same sweep with that module's charts.
 """
 import json
 import math
@@ -455,19 +456,27 @@ def level_row(chart, speed_kmh, near, solve=None, regime_of=None):
     """SEP in 1 g level flight (Leo, 2026-10-28): the EM plotter's point solve at 1 g, seeded from a nearby solved point
     as em_server.solve_point seeds a clicked one; kept when the chart admits it and no engine over-revs (Leo, 2026-10-29).
     Returns (row, seed): seed holds what em_sampling.continuation_initial reads from the point. regime_of(point, state,
-    propulsion): the row's regime instead of `level_regime`."""
+    propulsion): the row's regime instead of `level_regime`. On a climb chart (climb_state.climbing: the nose held at
+    a pitch angle, Leo 2026-12-10) the same solve gives the climb's state, and the row also has its path angle, climb
+    rate and acceleration along the path."""
     from altitude_chart import settle
     from em_sampling import continuation_initial
+    climb = getattr(chart, 'climbing', False)
     # Above 9,900 m a state ending its step a hair upward is rejected; the altitude envelope's nudge lands it on the other side.
     if solve is None:solve = chart.solve
-    try:p = settle(chart, solve, speed_kmh, solve(speed_kmh, 1., continuation_initial(chart, near, list(near['solution'])) if near is not None else None))
+    try:
+        if climb:p = solve(speed_kmh, 1., continuation_initial(chart, near, list(near['solution'])) if near is not None else None)
+        else:p = settle(chart, solve, speed_kmh, solve(speed_kmh, 1., continuation_initial(chart, near, list(near['solution'])) if near is not None else None))
     except ValueError:return None, None
     prop = p.get('propulsion') or {}
     if not p.get('valid') or any(r > l * (1 + 1e-6) for r, l in zip(prop.get('engine_rpm') or (), prop.get('engine_rpm_threshold') or ())):
         return None, None
     v, a, f = speed_kmh / 3.6, math.radians(p['alpha_deg']), p['engine_force_n']
     state = p.get('_propulsion_seed')
-    return dict(ps_mps=p['ps_mps'], alpha_deg=p['alpha_deg'],
+    if climb:
+        from climb_state import climb_fields
+        climb = climb_fields(chart, p)
+    return dict(climb or {}, ps_mps=p['ps_mps'], alpha_deg=p['alpha_deg'],
                 regime=() if not (chart.is_prop and isinstance(state, dict)) else
                 level_regime(chart, p, state, prop) if regime_of is None else regime_of(p, state, prop),
                 ias_kmh=p['ias_kmh'], mach=p['mach'], thrust_kgf=(f[0] * math.cos(a) - f[1] * math.sin(a)) / KGF,
@@ -712,8 +721,9 @@ def level_point(chart, height, speed, near, solve=None):
 def sweep_at(spec, axis, fixed, store):
     """at(x) of one sweep: over altitude at speed `fixed`, or over speed at altitude `fixed`. Each point is solved once and
     kept in `store` {x: (row, seed)}, however many plots and requests use it. spec: (name, throttle, pitch, mass, level,
-    report)."""
-    name, throttle, pitch, mass, level, report = spec
+    report), and for a climb at a set pitch angle (level flight's sweep with climb_state's charts) that angle in degrees."""
+    name, throttle, pitch, mass, level, report = spec[:6]
+    climb = spec[6] if len(spec) > 6 else None
     propulsion, charts = AIRCRAFT[name]['propulsion'], []
     def along():   # the speed sweep's chart, built at its first unsolved point
         if not charts:charts.append((level_solver if level else solver)(name, fixed, throttle, pitch, mass))
@@ -722,6 +732,13 @@ def sweep_at(spec, axis, fixed, store):
         fast, at_altitude = [], {}
         def charted(h):
             """The level chart of altitude h and its point solve (None: the chart's own)."""
+            if climb is not None:
+                # the climb runs through the chart's Python solve: one chart an altitude
+                if h not in at_altitude:
+                    from climb_state import climbing
+                    if len(at_altitude) > 64:at_altitude.clear()
+                    at_altitude[h] = (climbing(level_solver(name, h, throttle, pitch, mass), climb), None)
+                return at_altitude[h]
             if not FAST_LEVEL:return (level_solver(name, h, throttle, pitch, mass) if axis == 'altitude' else along()), None
             if not fast:fast.append(_level_charts(name, throttle, pitch, mass, h, lean=True)[1])
             if h not in at_altitude:
@@ -763,7 +780,7 @@ def sweep_at(spec, axis, fixed, store):
             # Past a point where the solve found no state (beyond the stall, on the way out from the solved part): only
             # the solve continued from the nearest solved point. The point solver's further starts (its kept seeds, the
             # trim guess) take about three times as long to fail there, and a march tries 25 such points before it stops.
-            quick = point_solve is not None and near is not None and any(min(x, at_near) < u < max(x, at_near) for u in failed)
+            quick = (point_solve is not None or climb is not None) and near is not None and any(min(x, at_near) < u < max(x, at_near) for u in failed)
             if quick:
                 getattr(chart, '_stationary_seeds', {}).clear()
                 chart.initial_guess = _no_guess
@@ -776,9 +793,16 @@ def sweep_at(spec, axis, fixed, store):
             height, speed = (x, fixed) if axis == 'altitude' else (fixed, x)
             if not out[0]['solved'] and not past_limit(chart, speed):
                 # once more from the engine curve's state there; not within ENGINE_SEED_EVERY of a point where that failed
-                if point_solve is not None and not any(abs(x - u) < ENGINE_SEED_EVERY[axis] for u in unseeded):
+                if (point_solve is not None or climb is not None) and not any(abs(x - u) < ENGINE_SEED_EVERY[axis] for u in unseeded):
                     seed = engine_seed(chart, height, speed)
-                    again = level_point(chart, height, speed, seed, point_solve) if seed is not None else None
+                    if seed is not None and climb is not None:
+                        # from that start alone: the chart's own starts were tried here, or are the ones `quick` leaves
+                        # out (in the Python solve they take a second to fail)
+                        getattr(chart, '_stationary_seeds', {}).clear()
+                        chart.initial_guess = _no_guess
+                        try:again = level_point(chart, height, speed, seed, point_solve)
+                        finally:del chart.initial_guess
+                    else:again = level_point(chart, height, speed, seed, point_solve) if seed is not None else None
                     if again is not None and again[0]['solved']:out = again
                     else:unseeded.append(x)
                 if not out[0]['solved']:failed.add(x)
@@ -2322,12 +2346,12 @@ def _row_point(name, entry, throttle, pitch, mass, height, speed_kmh, report):
     return row if row['solved'] else None
 
 
-def point(name, altitude_m, speed_kmh, throttle, pitch, report, axis, level, mass):
+def point(name, altitude_m, speed_kmh, throttle, pitch, report, axis, level, mass, climb=None):
     """One point of a sweep, solved exactly as the sweep solves its points and kept in the same store (a level-flight
     point is seeded from the nearest solved one): the page hovers every 1 km/h or 1 m and a click gives the state there
     (Leo, 2026-10-29). axis: the sweep's ('altitude' at speed_kmh, or 'speed' at altitude_m)."""
     entry, prop = admitted(name, throttle, pitch)
-    spec = (name, throttle, pitch, mass, bool(level), report)
+    spec = (name, throttle, pitch, mass, bool(level), report) + climb_spec(level, climb)
     fixed, x = (speed_kmh, altitude_m) if axis == 'altitude' else (altitude_m, speed_kmh)
     if prop and not level and float(speed_kmh).is_integer() and float(altitude_m).is_integer() and speed_kmh >= 5:
         with LOCK:
@@ -2335,8 +2359,8 @@ def point(name, altitude_m, speed_kmh, throttle, pitch, report, axis, level, mas
             except (ValueError, ArithmeticError, np.linalg.LinAlgError):row = None
         if row is not None:return row
     with LOCK:
-        store = points(spec[:5] + (axis, fixed))
-        if level and not any(seed for _, (_, seed) in store.items()):
+        store = points(spec[:5] + (axis, fixed) + spec[6:])
+        if level and not spec[6:] and not any(seed for _, (_, seed) in store.items()):
             near = _nearest_surface_seed((name, throttle, pitch, mass), altitude_m, speed_kmh)
             if near is not None and x not in store:
                 chart = level_solver(name, altitude_m, throttle, pitch, mass)
@@ -2345,19 +2369,27 @@ def point(name, altitude_m, speed_kmh, throttle, pitch, report, axis, level, mas
         return sweep_at(spec, axis, fixed, store)(x)
 
 
+def climb_spec(level, climb):
+    """What a sweep's spec and store key carry for a climb at a set pitch angle (degrees): nothing for level flight."""
+    return (float(climb),) if level and climb is not None else ()
+
+
 @lru_cache(maxsize=32)
 def compute(name, altitude_m, speed_kmh, throttle=110., pitch=None, report=None, sweep=None, level=False, mass='{}',
-            altitudes=None, speeds=None, quantity=None):
+            altitudes=None, speeds=None, quantity=None, climb=None):
     """The sweeps at a throttle setting (%): sweep 'altitude' (at speed_kmh), 'speed' (at altitude_m), 'sfc' (the fuel
     laws' SFC curves, no flight condition) or None for altitude and speed. pitch: manual propeller control (%) or None
     for automatic control.
     level: SEP in 1 g level flight instead of the engine at angle of attack 0. mass: JSON of the MASS settings (EM
     defaults where left out). altitudes, speeds: the sweep ranges (min, max), defaults SPEEDS / ALTITUDES. quantity: the
-    plotted CURVES key the refinement follows (None: all of them)."""
+    plotted CURVES key the refinement follows (None: all of them). climb (with level): the pitch angle in degrees of a
+    steady climb instead of level flight (climb_state); the rows then have path_deg, climb_mps and accel_mps2 too, and
+    the refinement follows the climb rate as well."""
     entry, prop = admitted(name, throttle, pitch)
     started = time.perf_counter()
     curves = curves_for(quantity)
-    spec = (name, throttle, pitch, mass, bool(level), report)
+    spec = (name, throttle, pitch, mass, bool(level), report) + climb_spec(level, climb)
+    if spec[6:]:curves = curves + [lambda r:r.get('climb_mps')]
     with LOCK:
         chart = solver(name, altitude_m, throttle, pitch, mass)
         altitudes, speeds = sweeps(entry['propulsion'], altitudes, within_limit(chart, speeds or SPEEDS.get(entry['propulsion'], (0., 800.))))
@@ -2370,7 +2402,7 @@ def compute(name, altitude_m, speed_kmh, throttle=110., pitch=None, report=None,
                 if exact is not None:
                     mode[axis] = exact
                     continue
-            at = sweep_at(spec, axis, fixed, points(spec[:5] + (axis, fixed)))
+            at = sweep_at(spec, axis, fixed, points(spec[:5] + (axis, fixed) + spec[6:]))
             base = march(xs, at, starts(axis, prop), blank(axis, fixed))
             mode[axis] = refined(base, at, PLACE[axis], 2. if axis == 'altitude' else .25 if prop else .5, curves)
             if level and prop and FAST_LEVEL:mode[axis] = settle_level(mode[axis], at, PLACE[axis])
@@ -2379,6 +2411,7 @@ def compute(name, altitude_m, speed_kmh, throttle=110., pitch=None, report=None,
     engines = chart.engine.properties['engines'] if prop else []
     return dict(aircraft_id=name, name=entry['name'], propulsion=entry['propulsion'], altitude_m=altitude_m,
                 speed_kmh=speed_kmh, throttle_percent=throttle, pitch_percent=pitch, modes=modes,
+                **(dict(climb_pitch_deg=spec[6]) if spec[6:] else {}),
                 engine_count=len(engines) if prop else len(main_units(chart)), mass_kg=float(chart.mass['mass']),
                 stages=[len(e['properties']['stages']) for e in engines if e['family'] in (0, 1)],
                 rpm_limit=([e['properties']['omega_limit'] * 30 / math.pi for e in engines] if prop else
@@ -2389,8 +2422,9 @@ def compute(name, altitude_m, speed_kmh, throttle=110., pitch=None, report=None,
 def request(body, report=None):
     """POST /api/engine: {aircraft, sweep: altitude|speed|sfc, level, altitude_m, speed_kmh, throttle, pitch: 'auto'|%,
     mass: {fuel_percent, extra_mass_kg, flaps_percent, loadout, stores_released, default_ammunition, ammunition_vehicle, boosters, booster_fuel_percent},
-    point: true for the one point of the sweep at altitude_m and speed_kmh ({row})}."""
-    known = {'aircraft', 'sweep', 'level', 'altitude_m', 'speed_kmh', 'throttle', 'pitch', 'mass', 'altitude_range', 'speed_range', 'quantity', 'point', 'slice_start', 'slice_count'}
+    point: true for the one point of the sweep at altitude_m and speed_kmh ({row}),
+    climb_pitch: with level, the pitch angle (degrees above the horizon) of a steady climb instead of level flight}."""
+    known = {'aircraft', 'sweep', 'level', 'altitude_m', 'speed_kmh', 'throttle', 'pitch', 'mass', 'altitude_range', 'speed_range', 'quantity', 'point', 'slice_start', 'slice_count', 'climb_pitch'}
     if set(body) - known:raise ValueError('Unknown field: ' + ', '.join(sorted(set(body) - known)))
     name = body.get('aircraft')
     if not isinstance(name, str) or name not in AIRCRAFT:raise ValueError('Unknown aircraft')
@@ -2406,6 +2440,11 @@ def request(body, report=None):
     # as the reference of the checks, the endpoint does not offer it.
     if sweep not in ('altitude', 'speed', 'sfc', 'both'):raise ValueError('Unknown sweep')
     if not isinstance(body.get('level', False), bool):raise ValueError('level must be true or false')
+    climb = body.get('climb_pitch')
+    if climb is not None:
+        from climb_state import PITCH_RANGE
+        if not body.get('level', False) or sweep not in ('altitude', 'speed'):raise ValueError('climb_pitch needs level and an altitude or speed sweep')
+        climb = float(number('climb_pitch', None, *PITCH_RANGE))
     def span(key, low):
         r = body.get(key)
         if r is None:return None
@@ -2423,7 +2462,7 @@ def request(body, report=None):
     if body.get('point', False) is not False:
         if body['point'] is not True or sweep not in ('altitude', 'speed'):raise ValueError('point needs true and an altitude or speed sweep')
         return dict(row=point(name, float(altitude), float(speed), float(throttle), None if pitch is None else float(pitch), report,
-                              sweep, body.get('level', False), canonical_mass))
+                              sweep, body.get('level', False), canonical_mass, climb))
     if sweep in ('slice_speed','slice_altitude'):
         axis = sweep[6:]
         start, count = body.get('slice_start'), body.get('slice_count')
@@ -2437,4 +2476,5 @@ def request(body, report=None):
         return compute_surface(name, float(throttle), None if pitch is None else float(pitch), body.get('level', False),
                                canonical_mass, altitudes, speeds)
     return compute(name, float(altitude), float(speed), float(throttle), None if pitch is None else float(pitch), report,
-                   None if sweep == 'both' else sweep, body.get('level', False), canonical_mass, altitudes, speeds, quantity)
+                   None if sweep == 'both' else sweep, body.get('level', False), canonical_mass, altitudes, speeds, quantity,
+                   *(() if climb is None else (climb,)))
