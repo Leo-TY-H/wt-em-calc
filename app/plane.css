@@ -6,22 +6,21 @@
 #plane-dialog input:disabled{opacity:.45}
 #plane-loadout-detail{display:block;margin-top:3px;color:var(--muted);font-size:11px;line-height:1.5}
 .plane-empty{height:max(520px,calc(100vh - var(--header) - 36px))}
-/* The section tables and the charts flow into as many equal columns as fit (the column width is set by the page
-   script from the number of aircraft) and each fills its column, so the page has no empty side. */
-.plane-body{column-gap:40px;column-fill:balance}
-.plane-tables,.plane-charts,.plane-pair{display:contents}
-.plane-block,.plane-charts .chart-card{break-inside:avoid;margin:0 0 30px;min-width:0;overflow-x:auto}
-.plane-chart,.plane-chart.small{height:340px;width:100%}
-.plane-body.single .plane-charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:0 32px}
+/* One table across the whole page, the charts in a row of equal parts under it. */
+.plane-tables{overflow-x:auto}
+.plane-charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:26px 32px;margin-top:34px;min-width:0}
+.plane-charts .chart-card{min-width:0}
+.plane-pair{display:contents}
+.plane-chart,.plane-chart.small{height:360px;width:100%}
 #plane-manual-field{margin:14px 0}#plane-manual-settings{padding-top:4px}
 #plane-dialog .check-row{margin:8px 0;font-size:12px;align-items:center;cursor:pointer}
 #plane-workspace h3{margin:0 0 6px;font-size:10px;font-weight:600;letter-spacing:.15em;color:var(--muted)}
 .plane-sheet{table-layout:fixed;width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
-.plane-sheet th,.plane-sheet td{padding:5px 0 5px 14px;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.plane-sheet thead th{padding-top:0;padding-bottom:7px;border-bottom:2px solid var(--entry-color,var(--line));color:var(--text);font-weight:500}
-.plane-sheet thead th:first-child{border-bottom-width:1px;font-size:10px;font-weight:600;letter-spacing:.15em;color:var(--muted);vertical-align:bottom}
+.plane-sheet th,.plane-sheet td{padding:6px 10px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.plane-sheet thead th{padding-top:0;padding-bottom:8px;border-bottom:2px solid var(--entry-color,transparent);color:var(--text);font-size:13px;font-weight:500}
 .plane-sheet td{border-bottom:1px solid var(--line);color:var(--text)}
-.plane-sheet th:first-child,.plane-sheet td:first-child{padding-left:0;text-align:left}
-.plane-sheet td:first-child{color:#acacb4}
+.plane-sheet td:first-child{padding-left:0;text-align:left;color:#acacb4}
+.plane-sheet tbody tr:nth-child(odd):not(.plane-section) td{background:rgba(240,240,250,.028)}
+.plane-sheet .plane-section th{padding:26px 10px 7px;border-bottom:1px solid var(--line);font-size:10px;font-weight:600;letter-spacing:.15em;color:var(--muted)}
 .plane-sheet td small{color:var(--muted);font-size:11px}
 @media(max-width:760px){.plane-chart{height:360px}.plane-empty{height:440px}}
