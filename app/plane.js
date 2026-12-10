@@ -381,8 +381,20 @@
   // The IAS limits are the game's forward IAS; a Mach limit is placed at its level-flight IAS at the page's altitude.
   const LIMITS = {critical: ['Critical speed', 'solid', 1], retraction: ['Auto retraction', 'dash', 0], retraction_mach: ['Auto retraction by Mach', 'dashdot', 0],
     extension: ['Extension limit', 'dot', 1]};
+  // The speed where an aircraft's holding limit (critical speed or automatic retraction) passes an extension, or null.
+  function limitSpeed(flaps, percent) {
+    for (const segment of flaps.limits) {
+      if (segment.kind === 'extension') continue;
+      for (let i = 0; i + 1 < segment.points.length; i++) {
+        const [x0, y0] = segment.points[i], [x1, y1] = segment.points[i + 1];
+        if ((percent - y0) * (percent - y1) <= 0 && y0 !== y1) return x0 + (x1 - x0) * (percent - y0) / (y1 - y0);
+      }
+    }
+    return null;
+  }
+  const FLAP_MODES = {combat: 'Combat', takeoff: 'Takeoff', landing: 'Landing'};
   function renderFlaps(list) {
-    const traces = [];
+    const traces = [], marks = [];
     for (const d of list) {
       const name = entryName(d);
       for (const segment of d.result.flaps.limits) {
@@ -392,10 +404,38 @@
           ...(segment.kind === 'retraction_mach' && {customdata: points.map(p => p[0] / d.result.flaps.ias_per_mach)}),
           hovertemplate: `%{y:.0f}% · ${segment.kind === 'retraction_mach' ? 'Mach %{customdata:.2f} · ' : ''}%{x:,.0f} km/h IAS<extra>${escapeText(name)} · ${label.toLowerCase()}</extra>`});
       }
+      // The flap settings this aircraft has (Leo, 2026-12-10), each marked where its extension meets the limit.
+      for (const [mode, text] of Object.entries(FLAP_MODES)) {
+        const percent = d.result.flaps.detents[mode], x = percent == null ? null : limitSpeed(d.result.flaps, percent);
+        if (x != null) marks.push({x, y: percent, text, color: d.color, name});
+      }
+    }
+    for (const color of new Set(marks.map(m => m.color))) {
+      const own = marks.filter(m => m.color === color);
+      traces.push({type: 'scatter', mode: 'markers', x: own.map(m => m.x), y: own.map(m => m.y), showlegend: false, cliponaxis: false,
+        marker: {color: '#000', size: 9, symbol: 'diamond', line: {color, width: 2}}, hoverlabel: {bordercolor: color},
+        customdata: own.map(m => m.text), hovertemplate: `%{customdata} %{y:.0f}% · %{x:,.0f} km/h IAS<extra>${escapeText(own[0].name)}</extra>`});
     }
     const layout = layoutBase(traces, 'flaps');
-    layout.xaxis = {...axisStyle, title: {text: 'Forward IAS (km/h)', standoff: 8, font: {size: 13}}, rangemode: 'tozero'};
+    const top = 1.04 * Math.max(1, ...traces.flatMap(t => t.x));
+    layout.xaxis = {...axisStyle, title: {text: 'Forward IAS (km/h)', standoff: 8, font: {size: 13}}, range: [0, top]};
     layout.yaxis = {...axisStyle, title: {text: 'Flap extension (%)', standoff: 8, font: {size: 13}}, range: [0, 104]};
+    // Setting names beside their marks: right of the mark, else left, above or below, so that none covers another
+    // (placed for the first view's axes).
+    const chart = el('plane-flaps-chart'), width = Math.max(200, chart.clientWidth - layout.margin.l - layout.margin.r), height = Math.max(120, chart.clientHeight - layout.margin.t - layout.margin.b);
+    const at = mark => [mark.x / top * width, (104 - mark.y) / 104 * height];
+    // The marks themselves are in the way too (not a label's own mark, nor one lying on it: 99% and 100% on the F-16A).
+    const placed = marks.map(mark => { const [px, py] = at(mark); return {left: px - 8, top: py - 8, w: 16, h: 16, mark}; });
+    layout.annotations = marks.sort((p, q) => q.y - p.y || p.x - q.x).map(mark => {
+      const w = 5.9 * mark.text.length + 4, h = 15, [px, py] = at(mark);
+      const spots = [[12, 0, 'left'], [-12, 0, 'right'], [0, 16, 'center'], [0, -16, 'center'], [12, 15, 'left'], [12, -15, 'left'], [-12, 15, 'right'], [-12, -15, 'right'],
+        [0, 31, 'center'], [0, -31, 'center'], [12, 30, 'left'], [-12, -30, 'right'], [12, -30, 'left'], [-12, 30, 'right']];
+      const box = ([dx, dy, anchor]) => ({left: px + dx - (anchor === 'right' ? w : anchor === 'center' ? w / 2 : 0), top: py - dy - h / 2, w, h});
+      const clear = spot => { const r = box(spot); return r.left >= 0 && r.left + w <= width && !placed.some(o => !(o.mark && Math.hypot(o.left + 8 - px, o.top + 8 - py) < 10) && r.left < o.left + o.w && o.left < r.left + r.w && r.top < o.top + o.h && o.top < r.top + r.h); };
+      const spot = spots.find(clear) || spots[0];
+      placed.push(box(spot));
+      return {x: mark.x, y: mark.y, text: mark.text, showarrow: false, xshift: spot[0], yshift: spot[1], xanchor: spot[2], font: {color: mark.color, size: 11}};
+    });
     draw('plane-flaps-chart', list, traces, layout, 'flap-speeds');
   }
   // Radiators (Leo, 2026-12-10; the engine settings calculator's curves): against opening, each pilot-controlled
