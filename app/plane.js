@@ -323,7 +323,7 @@
   const LABEL_WIDTH = 236, VALUE_WIDTH = 192;
   function cell(row) {
     if (!row) return '—';
-    const number = v => Number.isFinite(v) ? fmt(v, row.digits) : '—';
+    const number = v => !Number.isFinite(v) ? '—' : row.signed ? (v < 0 ? '−' : '+') + fmt(Math.abs(v), row.digits) : fmt(v, row.digits);
     const text = typeof row.value === 'string' ? escapeText(row.value) : (Array.isArray(row.value) ? row.value.map(number).join(' / ') : number(row.value)) + (row.unit ? ' ' + escapeText(row.unit) : '');
     return text + (row.note ? ` <small>${escapeText(row.note)}</small>` : '');
   }

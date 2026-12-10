@@ -135,13 +135,14 @@ def flap_limits(profile, altitude):
 
 # ---- Figures --------------------------------------------------------------------------------
 
-def figure(label, value, unit='', digits=0, note=None):
+def figure(label, value, unit='', digits=0, note=None, signed=False):
     """One table row: value a number, a list of numbers (shown a / b) or text; None leaves the row out. Labels are the
-    same for every aircraft (the page lines rows up by label); note: a short remark shown after the value."""
+    same for every aircraft (the page lines rows up by label); note: a short remark shown after the value; signed:
+    the page writes each number with its sign (+12.9 / −6.3)."""
     if value is None or isinstance(value, list) and all(v is None for v in value):return None
     if isinstance(value, list):value = [None if v is None else float(v) for v in value]
     elif not isinstance(value, str):value = float(value)
-    return dict(label=label, value=value, unit=unit, digits=digits, **({'note': note} if note else {}))
+    return dict(label=label, value=value, unit=unit, digits=digits, **({'note': note} if note else {}), **({'signed': True} if signed else {}))
 
 
 def section(title, rows):
@@ -204,12 +205,13 @@ def limit_figures(chart, entry, profile, overload):
     rows = [figure('VNE', float(strength['ias']) * 3.6, 'km/h IAS'),
             figure('Mach limit', float(strength['mach']), '', 2),
             # The game's limit is one wing half's body-normal force (CritOverload, N), at the set wing sweep.
-            figure('Wing critical force · + / −', [high / 1000., -low / 1000.], 'kN per wing', 1),
+            figure('Wing critical force', [high / 1000., low / 1000.], 'kN per wing', 1, signed=True),
             # The same limit as a load factor at these settings; the negative side by the two forces' ratio.
-            figure('Wing critical overload · + / −', [overload[0], overload[0] * -low / high] if overload and high > 0. else None, 'g', 1,
+            # Signed (Leo, 2026-12-10, read the unsigned negative-g value as the limit).
+            figure('Wing critical overload', [overload[0], overload[0] * low / high] if overload and high > 0. else None, 'g', 1, signed=True,
                    note=None if not overload or overload[1] else 'beyond full pull'),
-            figure('Instructor load limit · + / −', [float(props['loadFactorLimit'][1]), -float(props['loadFactorLimit'][0])]
-                   if props.get('limitLoadfactor') and props.get('loadFactorLimit') else None, 'g', 1),
+            figure('Instructor load limit', [float(props['loadFactorLimit'][1]), float(props['loadFactorLimit'][0])]
+                   if props.get('limitLoadfactor') and props.get('loadFactorLimit') else None, 'g', 1, signed=True),
             figure('Gear limit', gear if gear and gear > 0. else None, 'km/h IAS')]
     if profile['available']:
         for mode in ('combat', 'takeoff', 'landing'):
