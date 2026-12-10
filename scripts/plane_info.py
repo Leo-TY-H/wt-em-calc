@@ -3,9 +3,14 @@ flap speed curves (report only; no solver changes).
 
 Figures: the flight model's own values as the solver loads them (fully upgraded, as the catalog applies every
 modification); masses and inertia are the solver's mass state at the settings; polar values are the wing polar the
-solver evaluates at Mach 0 (flaps up and fully down); a jet's static thrust is the chart's engine force at 0 m and 0 km/h;
-a propeller engine's power is the FM's Main.Power (the solver's shaft power at 100% throttle at sea level, checked on
-the Bf 109 F-4, P-51D-5, Fw 190 A-5, La-7 and A2D).
+solver evaluates at Mach 0 (flaps up and fully down).
+
+Propulsion (Leo, 2026-12-10: "think about the most useful condition where t/w or p/w or supercharger gear switch is
+calculated"): one flight condition for every row, the best climb of the Performance table: the set throttle, the
+page's altitude and the best-climb speed, in 1 g level flight. Power (all engines' shaft power) and thrust are that
+solved state's, over the mass at the settings. The supercharger gear changes are where the game's automatic gear
+selection shifts along a climb held at that best-climb IAS and throttle (the engine page's own engine state at each
+altitude and the true airspeed of that IAS there), found to 10 m; they do not depend on the page's altitude.
 
 Flap speeds, in indicated airspeed at the page's altitude; only the limits that apply are drawn (Leo, 2026-11-19: "use
 whatever limits that apply. for example on adf only the auto flap schedule apply"; "extension schedule and retraction
@@ -37,7 +42,6 @@ from functools import lru_cache
 from component_assembly import f32
 from em_solver import AIRCRAFT, MAX_ALTITUDE_M, settings
 
-KGF = 9.80665
 MASS = ('fuel_percent', 'extra_mass_kg', 'loadout', 'stores_released', 'default_ammunition', 'ammunition_vehicle', 'boosters',
         'booster_fuel_percent')
 PROPS = ('piston', 'turboprop', 'mixed')
@@ -227,12 +231,13 @@ def sustained_turn(name, altitude, throttle, mass, top_kmh):
 
 
 def performance_figures(name, altitude, throttle, mass, has_flaps, lock):
-    """Top speed, best climb, best sustained turn and stall speed; a row is left out where its calculation finds nothing.
-    lock: the solver lock, held here only around the EM chart (the level-flight sweeps hold it themselves)."""
+    """(section, best-climb row): top speed, best climb, best sustained turn and stall speed; a row is left out where
+    its calculation finds nothing. lock: the solver lock, held here only around the EM chart (the level-flight sweeps
+    hold it themselves). The best-climb row is the level-flight state the Propulsion table reads, or None."""
     rows = []
     try:curve = level_curve(name, altitude, throttle, mass, (0., 4000.))
     except ValueError:curve = []
-    top = None
+    top = best = None
     if curve:
         climbing = [i for i, r in enumerate(curve) if r['ps_mps'] >= 0.]
         if climbing:
@@ -258,41 +263,59 @@ def performance_figures(name, altitude, throttle, mass, has_flaps, lock):
             except ValueError:flapped = []
             stall.append(flapped[0]['ias_kmh'] if flapped else None)
         rows.append(figure('Stall speed · clean / full flaps', stall, 'km/h IAS'))
-    return section('PERFORMANCE', rows)
+    return section('PERFORMANCE', rows), best
 
 
-ENGINE_NAMES = {'Inline': 'inline piston', 'Radial': 'radial piston', 'Jet': 'jet', 'TurboProp': 'turboprop', 'Rocket': 'rocket'}
+GEAR_SCAN_M = 1000     # altitude step of the search for supercharger gear changes
+GEAR_EXACT_M = 10      # a gear change is placed within this many metres
+GEAR_TOP_M = 15000
 
 
-def propulsion_figures(chart, entry, name, mass):
-    from jet_catalog import engines
-    installed = [e for _, e in engines(chart.fm)]
-    kinds = {}
-    for e in installed:
-        kind = ENGINE_NAMES.get(e.get('Main', {}).get('Type'), str(e.get('Main', {}).get('Type')))
-        kinds[kind] = kinds.get(kind, 0) + 1
-    rows = [figure('Engines', ' + '.join(f'{n} × {k}' for k, n in kinds.items()))]
-    total = float(chart.mass['mass'])
-    if entry['propulsion'] in PROPS:
-        mains = [e for e in installed if e.get('Main', {}).get('Type') in ('Inline', 'Radial', 'TurboProp')]
-        e = mains[0] if mains else {}
-        main, compressor = e.get('Main', {}), e.get('Compressor', {})
-        power = scalar(main.get('Power'))
-        rows += [figure('Power per engine · 100% at 0 m', power, 'hp'),
-                 figure('Power / weight', power * len(mains) / total if power else None, 'hp/kg', 3)]
-        if main.get('Type') != 'TurboProp':
-            for i in range(int(scalar(compressor.get('NumSteps'), 0))):
-                stage, height = scalar(compressor.get(f'Power{i}')), scalar(compressor.get(f'Altitude{i}'))
-                if stage and height is not None:
-                    rows.append(figure(f'Supercharger gear {i + 1}', f'{stage:,.0f} hp at {height:,.0f} m'))
-    else:
-        # Static thrust at sea level from the chart's own engine force, at 100% and (where the throttle goes there) 110%.
-        from engine_performance import without_wep
-        tops = [100.] if name in without_wep() else [100., 110.]
-        thrust = [float(solver(name, 0., t, mass).engine.vectors(0.)[0][0]) / KGF for t in tops]
-        rows += [figure('Static thrust at 0 m · 100% / 110%', thrust, 'kgf'),
-                 figure('Thrust / weight · 100% / 110%', [t / total for t in thrust], '', 2)]
-    return section('PROPULSION', rows)
+def gear_changes(name, throttle, mass, ias_kmh):
+    """[(gear number, altitude in m where it takes over)] along a climb at this IAS and throttle: the engine page's
+    engine state (nose on the flight path, automatic gear selection) at whole metres and whole km/h of true airspeed.
+    Only shifts up to a gear not used below are listed (far above its last gear's height the selection can fall back
+    to a lower gear, the Fw 190 A-5 near 12.5 km: no shift a pilot makes)."""
+    from engine_performance import point
+    def gears(height):
+        tas = round(ias_kmh / ias_factor(float(height)))
+        try:row = point(name, float(height), float(tas), float(throttle), None, None, 'speed', False, mass)
+        except ValueError:return None
+        return tuple(row['gear']) if row and row.get('solved') and row.get('gear') else None
+    out, low, state = [], 0, gears(0)
+    if state is None:return out
+    first = state
+    for height in range(GEAR_SCAN_M, GEAR_TOP_M + 1, GEAR_SCAN_M):
+        above = gears(height)
+        if above is None:break
+        if above != state:
+            a, b = low, height
+            while b - a > GEAR_EXACT_M:
+                middle = (a + b) // 2
+                here = gears(middle)
+                if here is None:break
+                if here == state:a = middle
+                else:b = middle
+            if max(above) > max([g for g, _ in out], default=max(first)):out.append((max(above), float(b)))
+        low, state = height, above
+    return out
+
+
+def propulsion_figures(chart, entry, name, throttle, mass, best):
+    """Power or thrust and its ratio to weight in the best-climb state, and the supercharger gear changes of that climb."""
+    if best is None:return section('PROPULSION AT BEST CLIMB SPEED', [])
+    total, rows = float(chart.mass['mass']), []
+    power, thrust = best.get('power_hp'), best.get('thrust_kgf')
+    if entry['propulsion'] in PROPS and power:
+        rows += [figure('Power', power, 'hp'), figure('Power / weight', power / total, 'hp/kg', 3)]
+        from jet_catalog import engines
+        staged = any(int(scalar(e.get('Compressor', {}).get('NumSteps'), 1)) > 1 for _, e in engines(chart.fm))
+        try:changes = gear_changes(name, throttle, mass, best['ias_kmh']) if staged else []
+        except (ValueError, KeyError, IndexError):changes = []
+        for gear, height in changes:rows.append(figure(f'Supercharger gear {gear} from', height, 'm'))
+    elif thrust is not None:
+        rows += [figure('Thrust', thrust, 'kgf'), figure('Thrust / weight', thrust / total, '', 2)]
+    return section('PROPULSION AT BEST CLIMB SPEED', rows)
 
 
 @lru_cache(maxsize=64)
@@ -302,17 +325,17 @@ def compute(name, altitude, throttle, mass='{}'):
     if not entry.get('supported'):raise ValueError(entry.get('reason') or 'Aircraft not supported')
     started = time.perf_counter()
     # The level-flight sweeps take the engine page's lock themselves (it is not re-entrant); the rest runs under it here.
-    performance = performance_figures(name, altitude, throttle, mass, bool(entry.get('has_flaps')), LOCK)
+    performance, best = performance_figures(name, altitude, throttle, mass, bool(entry.get('has_flaps')), LOCK)
+    with LOCK:chart = solver(name, altitude, throttle, mass)
+    propulsion = propulsion_figures(chart, entry, name, throttle, mass, best)
     with LOCK:
-        chart = solver(name, altitude, throttle, mass)
         profile = entry['flaps']
         limits, detents = flap_limits(profile, altitude)
         from air_state import speed_of_sound
         return dict(aircraft_id=name, name=entry['name'], propulsion=entry['propulsion'], altitude_m=altitude, throttle_percent=throttle,
                     mass_kg=float(chart.mass['mass']),
-                    sections=[performance, mass_figures(chart, entry),
-                              aerodynamic_figures(chart, entry), limit_figures(chart, entry, profile),
-                              propulsion_figures(chart, entry, name, mass)],
+                    sections=[s for s in (performance, propulsion, mass_figures(chart, entry), aerodynamic_figures(chart, entry),
+                                          limit_figures(chart, entry, profile)) if s['rows']],
                     flaps=dict(available=bool(profile['available']), limits=limits, detents=detents,
                                ias_per_mach=float(speed_of_sound(altitude)) * 3.6 * ias_factor(altitude)),
                     elapsed_s=time.perf_counter() - started)
