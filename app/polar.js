@@ -63,7 +63,7 @@
       <div class="divider"></div>
       <div class="apply-settings"><button id="polar-apply-all" type="button">Apply these settings to all added aircraft</button><span id="polar-apply-status" class="hint" role="status" aria-live="polite"></span></div></div></dialog>`;
 
-  let entries = [], nextEntry = 1, results = new Map(), running = false, shown = null, editing = null, machs = [...MACH.start], notes = [], measure = null;
+  let entries = [], nextEntry = 1, results = new Map(), running = false, shown = null, editing = null, machs = [...MACH.start], notes = [], measure = null, drawn = [], refreshing = false;
   const catalog = () => (typeof state !== 'undefined' && state.meta) ? state.meta.aircraft : null;
   const showError = text => { el('polar-error').textContent = text; el('polar-error').hidden = !text; };
   const aircraftOf = entry => metaOf(entry.version)?.aircraft?.[entry.aircraft_id] ?? catalog()?.[entry.aircraft_id];
@@ -343,6 +343,7 @@
     }
     // Polar: CL up against CD across (the convention); or either coefficient against the angle of attack.
     const view = checked('polar-axes'), traces = [], missing = [], listed = new Set();
+    drawn = [];
     for (const d of list) {
       const A = column(d, 'alpha_deg'), L = column(d, 'cl'), D = column(d, 'cd'), E = column(d, 'elevator_deg');
       d.curves.forEach(curve => {
@@ -351,11 +352,15 @@
         const name = `${entryName(d)} · ${machText(curve.mach)}`;
         if (!curve.segments.length) { missing.push(`${name}: ${(curve.unavailable || 'no trimmed state').toLowerCase()}`); return; }
         curve.segments.forEach((segment, n) => {
-          const rows = segment.rows, last = rows.length - 1;
+          // The calculated points (knots) of this trace, kept beside it: the hover points are laid along the line
+          // between them (hoverPoints) and the labels are placed against them.
+          const rows = segment.rows, last = rows.length - 1, xi = view === 'polar' ? D : A, yi = view === 'cd' ? D : L;
           const end = i => ENDS[i === 0 ? segment.start : i === last ? segment.end : ''] || '';
-          traces.push({type: 'scatter', mode: 'lines', x: rows.map(r => r[view === 'polar' ? D : A]), y: rows.map(r => r[view === 'cd' ? D : L]), name: entryName(d), legendgroup: d.entry.id, showlegend: !listed.has(d.entry.id),
+          const knot = (r, i) => [r[A], r[L], r[D], r[L] / r[D], r[E], end(i) ? '<br>' + end(i) : ''];
+          drawn.push({d, curve, rows, cols: {A, L, D, E, C: column(d, 'command')}, xi: [A, L, D].indexOf(xi), yi: [A, L, D].indexOf(yi), knot, at: rows.map((_, i) => [i, 0])});
+          traces.push({type: 'scatter', mode: 'lines', x: rows.map(r => r[xi]), y: rows.map(r => r[yi]), name: entryName(d), legendgroup: d.entry.id, showlegend: !listed.has(d.entry.id),
             meta: {entry: d.entry.id, mach: curve.mach, segment: n, label: name, text: machText(curve.mach)}, line: {color: d.color, width: 2.4}, hoverlabel: {bordercolor: d.color},
-            customdata: rows.map((r, i) => [r[A], r[L], r[D], r[L] / r[D], r[E], end(i) ? '<br>' + end(i) : '']),
+            customdata: rows.map(knot),
             hovertemplate: 'α %{customdata[0]:.2f}°<br>' + CL + ' %{customdata[1]:.3f}<br>' + CD + ' %{customdata[2]:.4f}<br>L/D %{customdata[3]:.2f}<br>Elevator %{customdata[4]:.1f}°%{customdata[5]}<extra>' + escapeText(name) + '</extra>'});
           listed.add(d.entry.id);
         });
@@ -365,7 +370,7 @@
     const title = text => ({text, standoff: 8, font: {size: text.includes('<sub>') ? 16 : 13}});
     const lift = {...axisStyle, title: title(CL)}, drag = {...axisStyle, title: title(CD), rangemode: 'tozero'}, angle = {...axisStyle, title: title('Angle of attack (°)')};
     const layout = {paper_bgcolor: '#000', plot_bgcolor: '#000', font: {family: 'WTSymbols, D-DIN, Bahnschrift, DIN Alternate, Segoe UI, sans-serif', color: '#b9b9c4', size: 12},
-      margin: {l: 64, r: 52, t: Math.max(40, Math.ceil(traces.filter(t => t.showlegend).length / 2) * 22), b: 54}, hovermode: 'closest',
+      margin: {l: 64, r: 52, t: Math.max(40, Math.ceil(traces.filter(t => t.showlegend).length / 2) * 22), b: 54}, hovermode: 'closest', hoverdistance: 30,
       hoverlabel: {bgcolor: '#0c0c0f', bordercolor: 'rgba(240,240,250,.35)', font: {color: '#f4f4fc', size: 12}},
       xaxis: view === 'polar' ? drag : angle, yaxis: view === 'cd' ? drag : lift,
       legend: {orientation: 'h', x: 0, y: 1.02, yanchor: 'bottom', font: {size: 12}, bgcolor: 'rgba(0,0,0,0)', itemdoubleclick: false},
@@ -383,16 +388,56 @@
     Plotly.react(chart, traces, layout, {responsive: true, displaylogo: false, scrollZoom: true, modeBarButtonsToRemove: ['select2d', 'lasso2d'],
       toImageButtonOptions: {format: 'png', scale: 2, filename: 'WT-polar-' + list.map(d => d.entry.aircraft_id).join('-vs-')},
       modeBarButtonsToAdd: [{name: 'Download data (CSV)', icon: DATA_ICONS.csv, click: () => download('csv')},
-                            {name: 'Download data (JSON)', icon: DATA_ICONS.json, click: () => download('json')}]}).then(placeLabels);
+                            {name: 'Download data (JSON)', icon: DATA_ICONS.json, click: () => download('json')}]}).then(refresh);
     for (const name of ['plotly_click', 'plotly_relayout', 'plotly_restyle']) chart.removeAllListeners?.(name);
-    // Zoom, pan, a resize or a legend click moves or hides curves: the labels follow.
-    chart.on('plotly_relayout', event => { if (!Object.keys(event || {}).every(k => k.startsWith('annotations'))) placeLabels(); });
-    chart.on('plotly_restyle', placeLabels);
-    chart.on('plotly_click', event => {
-      const p = event.points?.[0], meta = p?.data.meta; if (!meta) return;
-      const d = list.find(item => item.entry.id === meta.entry), curve = d?.curves.find(c => c.mach === meta.mach);
-      const row = curve?.segments[meta.segment]?.rows[p.pointNumber]; if (row) inspect(d, curve, row);
+    // Zoom, pan or a resize changes what a pixel covers: the hover points and the labels are laid out again. A legend
+    // click hides curves: the labels follow.
+    chart.on('plotly_relayout', event => { if (!Object.keys(event || {}).every(k => k.startsWith('annotations'))) refresh(); });
+    chart.on('plotly_restyle', () => { if (!refreshing) placeLabels(); });
+    chart.on('plotly_click', async event => {
+      const p = event.points?.[0], item = p && drawn[p.curveNumber], spot = item?.at[p.pointNumber]; if (!spot) return;
+      const {d, curve, rows, cols} = item, [k, t] = spot;
+      if (!t) return inspect(d, curve, rows[k]);
+      // Between two calculated points: the server solves that exact angle of attack (the elevator command read off
+      // the line picks the same trim).
+      const lerp = c => rows[k][c] + (rows[k + 1][c] - rows[k][c]) * t;
+      try {
+        const answer = await api('/api/polar', {method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({aircraft: d.entry.aircraft_id, settings: settingsOf(d.entry), mach: [curve.mach], alpha: lerp(cols.A), command: lerp(cols.C)})}, d.entry.version);
+        if (drawn.includes(item)) inspect(d, curve, answer.row);
+      } catch (error) { showError(error.message); }
     });
+  }
+  // Hover (Leo, 2026-12-10: "make sure i can hover smoothly over the curves"): a hover point every few screen pixels
+  // along each drawn line, at any zoom, each reading the line itself there (straight between the calculated points,
+  // which are 0.25 degrees apart). Laid out again after every zoom, pan or resize; then the labels are placed.
+  const HOVER_PIXELS = 3, HOVER_MOST = 400;
+  async function refresh() {
+    const chart = el('polar-chart'), full = chart._fullLayout;
+    if (!full?.xaxis || !chart.data?.length || chart.data.length !== drawn.length) return;
+    const xa = full.xaxis, ya = full.yaxis, W = xa._length, H = ya._length, xs = [], ys = [], data = [];
+    for (const item of drawn) {
+      const {rows, cols, knot} = item, values = rows.map(knot), x = [], y = [], custom = [];
+      item.at = [];
+      const px = values.map(v => [xa.c2p(v[item.xi]), ya.c2p(v[item.yi])]);
+      values.forEach((v, i) => {
+        x.push(v[item.xi]); y.push(v[item.yi]); custom.push(v); item.at.push([i, 0]);
+        const w = values[i + 1]; if (!w) return;
+        const [a, b] = px[i], [c, e] = px[i + 1];
+        // Pieces of the line outside the view get no extra points.
+        if (Math.max(a, c) < 0 || Math.min(a, c) > W || Math.max(b, e) < 0 || Math.min(b, e) > H) return;
+        const pieces = Math.min(HOVER_MOST, Math.ceil(Math.hypot(c - a, e - b) / HOVER_PIXELS));
+        for (let j = 1; j < pieces; j++) {
+          const t = j / pieces, m = [0, 1, 2, 4].map(q => v[q] + (w[q] - v[q]) * t);
+          const value = [m[0], m[1], m[2], m[1] / m[2], m[3], ''];
+          x.push(value[item.xi]); y.push(value[item.yi]); custom.push(value); item.at.push([i, t]);
+        }
+      });
+      xs.push(x); ys.push(y); data.push(custom);
+    }
+    refreshing = true;
+    try { await Plotly.restyle(chart, {x: xs, y: ys, customdata: data}); } finally { refreshing = false; }
+    placeLabels();
   }
 
   // Mach labels (Leo, 2026-12-10: solid lines, the Mach number at each curve's end): each curve's label sits at its last
@@ -400,12 +445,13 @@
   // side covers something, the side that covers least. Worked out in screen pixels, so it is redone after a zoom or pan.
   function placeLabels() {
     const chart = el('polar-chart'), full = chart._fullLayout;
-    if (!full?.xaxis || !chart.data?.length) return;
+    if (!full?.xaxis || !chart.data?.length || chart.data.length !== drawn.length) return;
     const xa = full.xaxis, ya = full.yaxis, W = xa._length, H = ya._length, right = W + full._size.r - 2;
     measure ||= document.createElement('canvas').getContext('2d');
     measure.font = `12px ${full.font.family}`;
     const visible = chart.data.map((t, i) => chart._fullData.find(f => f.index === i)?.visible === true);
-    const lines = chart.data.map((t, i) => visible[i] ? t.x.map((x, k) => [xa.c2p(x), ya.c2p(t.y[k])]) : []);
+    const knots = drawn.map(item => item.rows.map(r => { const v = [r[item.cols.A], r[item.cols.L], r[item.cols.D]]; return [v[item.xi], v[item.yi]]; }));
+    const lines = knots.map((points, i) => visible[i] ? points.map(([x, y]) => [xa.c2p(x), ya.c2p(y)]) : []);
     // Whether a line passes through the box (a, b)-(c, d): Liang-Barsky on each of its pieces near the box.
     const crosses = (line, a, b, c, d) => {
       for (let k = 1; k < line.length; k++) {
@@ -453,7 +499,7 @@
       }
       placed.push(best.box);
       k = best.j;
-      labels.push({xref: 'x', yref: 'y', x: t.x[k], y: t.y[k], text: t.meta.text, showarrow: false, xshift: best.dx, yshift: -best.dy,
+      labels.push({xref: 'x', yref: 'y', x: knots[i][k][0], y: knots[i][k][1], text: t.meta.text, showarrow: false, xshift: best.dx, yshift: -best.dy,
         xanchor: best.dx > 0 ? 'left' : best.dx < 0 ? 'right' : 'center', yanchor: best.dy > 0 ? 'top' : best.dy < 0 ? 'bottom' : 'middle', font: {size: 12, color: t.line.color}});
     }
     Plotly.relayout(chart, {annotations: [...notes, ...labels]});

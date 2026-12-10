@@ -226,6 +226,13 @@ def parts(polar, state):
     return [shares[name] for name in PARTS]
 
 
+def row(polar, state):
+    """One state as the page gets it: COLUMNS, then the lift and the drag coefficient shares of PARTS."""
+    shares = parts(polar, state)
+    return [state['alpha'], state['cl'], state['cd'], state['elevator_deg'], state['command'], state['cm'],
+            *(share[0] for share in shares), *(share[1] for share in shares)]
+
+
 def curve(solver, mach, alpha_range, step=STEP_DEG):
     """One Mach number's polar: dict(mach, speed_kmh, segments: [{start, end, rows}], unavailable). A segment is an
     unbroken run of trimmed states; start/end say what ends it: 'negative stall', 'positive stall', 'elevator limit',
@@ -301,12 +308,7 @@ def curve(solver, mach, alpha_range, step=STEP_DEG):
             if why is None:states.append(state)
             k += 1
         if end_alpha > start_alpha:states.append(end_state)
-        rows = []
-        for state in states:
-            shares = parts(polar, state)
-            rows.append([state['alpha'], state['cl'], state['cd'], state['elevator_deg'], state['command'], state['cm'],
-                         *(share[0] for share in shares), *(share[1] for share in shares)])
-        result['segments'].append(dict(start=start_reason, end=end_reason, rows=rows))
+        result['segments'].append(dict(start=start_reason, end=end_reason, rows=[row(polar, state) for state in states]))
     if not result['segments']:
         reasons = {why for _, why in verdicts.values() if why}
         result['unavailable'] = ('Flaps retract at this speed' if 'flaps retract' in reasons else
@@ -314,13 +316,34 @@ def curve(solver, mach, alpha_range, step=STEP_DEG):
     return result, polar
 
 
+@lru_cache(maxsize=16)
+def configured(name, configuration):
+    """The aircraft at its settings, as the EM chart builds it; kept for the curves and the clicked points that follow.
+    Nothing here changes it (a Polar works on its own copy of the model)."""
+    entry = AIRCRAFT[name]
+    if not entry.get('supported'):raise ValueError(entry.get('reason') or 'Aircraft not supported')
+    return TrimSolver(name, settings(dict(json.loads(configuration), aircraft=[name])))
+
+
+def point(name, configuration, mach, alpha, command):
+    """The exact trimmed state at one angle of attack (a click between two drawn points): dict(row). command: the
+    elevator command read off the drawn curve there, which picks the same trim where there are several."""
+    with LOCK:
+        solver = configured(name, configuration)
+        why = unavailable(solver, mach)
+        if why:raise ValueError(why)
+        polar = Polar(solver, mach)
+        state, trimmed = polar.trim(alpha, command)
+        if not trimmed or not flaps_held(solver, state):raise ValueError('No trimmed state at this angle of attack')
+        return dict(row=row(polar, state))
+
+
 @lru_cache(maxsize=64)
 def compute(name, configuration, machs, alpha_range):
     entry = AIRCRAFT[name]
-    if not entry.get('supported'):raise ValueError(entry.get('reason') or 'Aircraft not supported')
     started = time.perf_counter()
     with LOCK:
-        solver = TrimSolver(name, settings(dict(json.loads(configuration), aircraft=[name])))
+        solver = configured(name, configuration)
         curves, evaluations = [], 0
         for mach in machs:
             result, polar = curve(solver, mach, alpha_range)
@@ -336,8 +359,9 @@ def compute(name, configuration, machs, alpha_range):
 def request(body):
     """POST /api/polar: {aircraft, settings, mach, alpha_range}. settings: the EM page's per-aircraft settings (what its
     entries carry); mach: up to MAX_CURVES Mach numbers; alpha_range: null for stall to stall, or [low, high] in
-    degrees of body angle of attack."""
-    known = {'aircraft', 'settings', 'mach', 'alpha_range'}
+    degrees of body angle of attack.
+    With alpha (and one Mach number; command optional): the exact state at that angle of attack instead, {row}."""
+    known = {'aircraft', 'settings', 'mach', 'alpha_range', 'alpha', 'command'}
     if set(body) - known:raise ValueError('Unknown field: ' + ', '.join(sorted(set(body) - known)))
     name = body.get('aircraft')
     if not isinstance(name, str) or name not in AIRCRAFT:raise ValueError('Unknown aircraft')
@@ -349,11 +373,16 @@ def request(body):
     if (not isinstance(machs, list) or not 1 <= len(machs) <= MAX_CURVES or not all(number(m) and MACH_LIMITS[0] <= m <= MACH_LIMITS[1] for m in machs)
             or len(set(machs)) != len(machs)):
         raise ValueError(f'mach must be 1 to {MAX_CURVES} different Mach numbers between {MACH_LIMITS[0]} and {MACH_LIMITS[1]}')
+    configuration = json.dumps(raw, sort_keys=True)  # canonical, so equal settings share a result
+    if body.get('alpha') is not None:
+        alpha, command = body['alpha'], body.get('command')
+        if len(machs) != 1 or not number(alpha) or not ALPHA_LIMITS[0] <= alpha <= ALPHA_LIMITS[1] or command is not None and not (number(command) and -1. <= command <= 1.):
+            raise ValueError('A point needs one Mach number, an angle of attack in range and, if given, an elevator command between -1 and 1')
+        return point(name, configuration, float(machs[0]), float(alpha), None if command is None else float(command))
     alpha_range = body.get('alpha_range')
     if alpha_range is not None:
         if (not isinstance(alpha_range, list) or len(alpha_range) != 2 or not all(number(a) and ALPHA_LIMITS[0] <= a <= ALPHA_LIMITS[1] for a in alpha_range)
                 or alpha_range[1] - alpha_range[0] < 1.):
             raise ValueError(f'alpha_range must be two angles between {ALPHA_LIMITS[0]:g} and {ALPHA_LIMITS[1]:g} degrees, at least 1 degree apart')
         alpha_range = tuple(float(a) for a in alpha_range)
-    # The text is canonical so equal settings share a result.
-    return compute(name, json.dumps(raw, sort_keys=True), tuple(sorted(float(m) for m in machs)), alpha_range)
+    return compute(name, configuration, tuple(sorted(float(m) for m in machs)), alpha_range)
