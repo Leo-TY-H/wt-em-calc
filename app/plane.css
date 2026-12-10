@@ -6,9 +6,9 @@
 #plane-dialog input:disabled{opacity:.45}
 #plane-loadout-detail{display:block;margin-top:3px;color:var(--muted);font-size:11px;line-height:1.5}
 .plane-empty{height:max(520px,calc(100vh - var(--header) - 36px))}
-/* One table across the whole page, the charts in a row of equal parts under it. */
+/* One table across the whole page; under it the charts one per row, each across the whole page too (Leo, 2026-12-10). */
 .plane-tables{overflow-x:auto}
-.plane-charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:26px 32px;margin-top:34px;min-width:0}
+.plane-charts{display:grid;grid-template-columns:minmax(0,1fr);gap:26px;margin-top:34px;min-width:0}
 .plane-charts .chart-card{min-width:0}
 .plane-pair{display:contents}
 .plane-chart,.plane-chart.small{height:360px;width:100%}
