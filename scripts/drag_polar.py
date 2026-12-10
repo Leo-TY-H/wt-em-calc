@@ -175,20 +175,24 @@ class Polar:
 
 
 def unavailable(solver, mach):
-    """Why the configuration cannot be flown at this Mach number at all (the EM chart's own rules), or None."""
+    """Why no curve is drawn at this Mach number, or None: the set wing sweep is unavailable there, or the set flap
+    extension cannot be held at that speed (Leo, 2026-12-10: "for speeds where flaps cannot be extended the curves
+    should not be displayed"). The EM chart's own flap rule (flap_model.violations, the game's quantities) at the
+    curve's airspeed: the flaps retract automatically (by indicated airspeed or Mach, the mechanism lock, the sweep
+    dependency) or they break (above the damage speed of that extension). The whole curve goes, since the speed is the
+    curve's own."""
+    from flap_model import violations
     from wing_sweep import available as available_sweep
     if solver.has_sweep:
         low, high = available_sweep(solver.fm, solver.sweep_rows, mach)
         if not low - 1e-7 <= solver.model['sweep'] <= high + 1e-7:return 'Wing sweep unavailable at this Mach'
+    altitude = float(solver.config['altitude_m'])
+    air = cache([f32(float(mach) * float(speed_of_sound(altitude))), 0., 0.], altitude)
+    reasons = violations(solver.flap_profile, solver.config['flaps_percent'], air['ias_u'], air['mach'], True,
+                         solver.model['sweep'] if solver.has_sweep else None)
+    if 'flap automatic retraction' in reasons:return 'Flaps retract at this speed'
+    if 'flap IAS limit' in reasons:return 'Flaps break at this speed'
     return None
-
-
-def flaps_held(solver, state):
-    """Whether the set flap extension stays out in this state (flap_model: automatic retraction by forward IAS or Mach,
-    the mechanism lock, the sweep dependency; the flaps breaking is a structural matter and not applied)."""
-    from flap_model import violations
-    return not violations(solver.flap_profile, solver.config['flaps_percent'], state['air']['ias_u'], state['air']['mach'],
-                          False, solver.model['sweep'] if solver.has_sweep else None)
 
 
 def parts(polar, state):
@@ -235,8 +239,8 @@ def row(polar, state):
 
 def curve(solver, mach, alpha_range, step=STEP_DEG):
     """One Mach number's polar: dict(mach, speed_kmh, segments: [{start, end, rows}], unavailable). A segment is an
-    unbroken run of trimmed states; start/end say what ends it: 'negative stall', 'positive stall', 'elevator limit',
-    'flaps retract' or 'range'. rows hold COLUMNS, then the lift and the drag coefficient shares of PARTS."""
+    unbroken run of trimmed states; start/end say what ends it: 'negative stall', 'positive stall', 'elevator limit'
+    or 'range'. rows hold COLUMNS, then the lift and the drag coefficient shares of PARTS."""
     polar = Polar(solver, mach)
     result = dict(mach=float(mach), speed_kmh=polar.speed * 3.6, segments=[], unavailable=unavailable(solver, mach))
     if result['unavailable']:return result, polar
@@ -247,7 +251,6 @@ def curve(solver, mach, alpha_range, step=STEP_DEG):
         state, trimmed = polar.trim(alpha, guess)
         if not manual and state['stall_margin'] < 0.:return state, 'positive stall'
         if not manual and state['negative_stall_margin'] < 0.:return state, 'negative stall'
-        if not flaps_held(solver, state):return state, 'flaps retract'
         return state, None if trimmed else 'elevator limit'
 
     if manual:low, high = alpha_range
@@ -311,8 +314,7 @@ def curve(solver, mach, alpha_range, step=STEP_DEG):
         result['segments'].append(dict(start=start_reason, end=end_reason, rows=[row(polar, state) for state in states]))
     if not result['segments']:
         reasons = {why for _, why in verdicts.values() if why}
-        result['unavailable'] = ('Flaps retract at this speed' if 'flaps retract' in reasons else
-                                 'No trimmed state in this range' if 'elevator limit' in reasons else 'No state in this range')
+        result['unavailable'] = 'No trimmed state in this range' if 'elevator limit' in reasons else 'No state in this range'
     return result, polar
 
 
@@ -334,7 +336,7 @@ def point(name, configuration, mach, alpha, command):
         if why:raise ValueError(why)
         polar = Polar(solver, mach)
         state, trimmed = polar.trim(alpha, command)
-        if not trimmed or not flaps_held(solver, state):raise ValueError('No trimmed state at this angle of attack')
+        if not trimmed:raise ValueError('No trimmed state at this angle of attack')
         return dict(row=row(polar, state))
 
 

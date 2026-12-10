@@ -14,7 +14,7 @@
   // The coefficients' symbols, subscripted (Leo, 2026-12-10), in the page's HTML and in Plotly's text alike.
   const CL = 'C<sub>L</sub>', CD = 'C<sub>D</sub>';
   const EMPTY = '<div class="empty"><span class="empty-glyph">⌁</span><h2>Add an aircraft and press Calculate</h2></div>';
-  const ENDS = {'positive stall': 'Positive stall', 'negative stall': 'Negative stall', 'elevator limit': 'Elevator limit', 'flaps retract': 'Flaps retract'};
+  const ENDS = {'positive stall': 'Positive stall', 'negative stall': 'Negative stall', 'elevator limit': 'Elevator limit'};
   const PART_NAMES = {wing: 'Wing', fuselage: 'Fuselage', horizontal_tail: 'Horizontal tail', vertical_tail: 'Vertical tail', gear: 'Landing gear',
     radiators: 'Radiators', stores: 'Stores', controls: 'Ailerons'};
 
