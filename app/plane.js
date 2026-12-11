@@ -354,23 +354,58 @@
     uirevision: revision, dragmode: 'pan', modebar: {bgcolor: 'rgba(0,0,0,0)', color: '#8a8a96', activecolor: '#f0f0fa'}});
   // A chart keeps a view the user moved only while it shows the same results; new results are fitted afresh.
   const revision = list => list.map(d => key(d.entry)).join('|');
+  // Smooth hover (Leo, 2026-12-10): every line carries a hover point every HOVER_PX screen pixels along it, straight
+  // between its calculated points as it is drawn, laid again after every zoom, pan and resize. `chart.knots` keeps
+  // each line trace's calculated points; a trace's `knotData(x, y)` gives the hover's extra value at a point.
+  const HOVER_PX = 3, HOVER_MOST = 4000;
+  function smooth(chart) {
+    const full = chart._fullLayout, knots = chart.knots;
+    if (!full || !knots || !full.xaxis || !full._size) return;
+    const size = full._size, xr = full.xaxis.range, yr = full.yaxis.range;
+    const px = x => (x - xr[0]) / (xr[1] - xr[0]) * size.w, py = y => (yr[1] - y) / (yr[1] - yr[0]) * size.h;
+    const update = {x: [], y: [], customdata: []}, indices = [];
+    knots.forEach((line, i) => {
+      if (!line) return;
+      const xs = [], ys = [];
+      for (let k = 0; k < line.x.length; k++) {
+        xs.push(line.x[k]); ys.push(line.y[k]);
+        if (k + 1 === line.x.length) break;
+        // The part of this stretch inside the view (a little beyond it), cut by the view's four sides.
+        const ax = px(line.x[k]), ay = py(line.y[k]), dx = px(line.x[k + 1]) - ax, dy = py(line.y[k + 1]) - ay;
+        let from = 0, to = 1;
+        for (const [d, low, high] of [[dx, -ax - 20, size.w + 20 - ax], [dy, -ay - 20, size.h + 20 - ay]]) {
+          if (d === 0) { if (low > 0 || high < 0) from = 2; continue; }
+          const t0 = low / d, t1 = high / d;
+          from = Math.max(from, Math.min(t0, t1)); to = Math.min(to, Math.max(t0, t1));
+        }
+        if (from >= to) continue;
+        const steps = Math.min(HOVER_MOST, Math.ceil(Math.hypot(dx, dy) * (to - from) / HOVER_PX));
+        for (let n = 1; n < steps; n++) {
+          const t = from + (to - from) * n / steps;
+          xs.push(line.x[k] + (line.x[k + 1] - line.x[k]) * t); ys.push(line.y[k] + (line.y[k + 1] - line.y[k]) * t);
+        }
+      }
+      update.x.push(xs); update.y.push(ys); update.customdata.push(line.data ? xs.map((x, n) => line.data(x, ys[n])) : null); indices.push(i);
+    });
+    if (indices.length) Plotly.restyle(chart, update, indices);
+  }
+  // Both follow the view: the hover points, and on the flap chart the setting names.
+  function follow(chart) {
+    if (chart.following || !chart._fullLayout) return;
+    chart.following = true;
+    try { smooth(chart); if (chart.id === 'plane-flaps-chart') placeFlapNames(chart); }
+    finally { chart.following = false; }
+  }
   function draw(id, list, traces, layout, name) {
     const chart = el(id);
+    chart.knots = traces.map(t => t.mode === 'lines' ? {x: [...t.x], y: [...t.y], data: t.knotData || null} : null);
+    for (const t of traces) delete t.knotData;
     Plotly.react(chart, traces, layout, {responsive: true, displaylogo: false, scrollZoom: false, modeBarButtonsToRemove: ['select2d', 'lasso2d'],
       toImageButtonOptions: {format: 'png', scale: 2, filename: `WT-${name}-` + list.map(d => d.entry.aircraft_id).join('-vs-')},
-      modeBarButtonsToAdd: [{name: 'Download data (JSON)', icon: DATA_ICONS.json, click: download}]});
-  }
-  // A drawn line with a hover point every whole unit of `along` (0: x, 1: y), straight between its knots.
-  function dense(points, along) {
-    const out = [];
-    points.forEach((p, i) => {
-      out.push(p);
-      const q = points[i + 1]; if (!q || q[along] === p[along]) return;
-      const lo = Math.min(p[along], q[along]), hi = Math.max(p[along], q[along]), inner = [];
-      for (let v = Math.floor(lo) + 1; v < hi; v++) { const t = (v - p[along]) / (q[along] - p[along]); inner.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]); }
-      out.push(...(q[along] < p[along] ? inner.reverse() : inner));
+      modeBarButtonsToAdd: [{name: 'Download data (JSON)', icon: DATA_ICONS.json, click: download}]}).then(() => {
+      if (!chart.followsView) { chart.followsView = true; chart.on('plotly_relayout', () => follow(chart)); }
+      follow(chart);
     });
-    return out;
   }
   // Flap speeds: extension against indicated airspeed, only the limits that apply (Leo, 2026-11-19). Holding an
   // extension: the critical speed solid, the automatic retraction dashed, each where it is the lower one; extending:
@@ -390,15 +425,56 @@
     return null;
   }
   const FLAP_MODES = {combat: 'Combat', takeoff: 'Takeoff', landing: 'Landing'};
+  // The setting names beside their marks (Leo, 2026-12-10: the text must not interfere with the curves): each name
+  // takes the first place around its mark that crosses no drawn curve and covers no other name or mark, nearest
+  // places first; worked out in screen pixels for the view as it is, so again after every zoom, pan and resize.
+  const NAME_SPOTS = [[12, 0, 'left'], [-12, 0, 'right'], [0, 15, 'center'], [0, -15, 'center'], [11, 13, 'left'], [-11, 13, 'right'], [11, -13, 'left'], [-11, -13, 'right'],
+    [24, 0, 'left'], [-24, 0, 'right'], [0, 28, 'center'], [0, -28, 'center'], [20, 24, 'left'], [-20, 24, 'right'], [20, -24, 'left'], [-20, -24, 'right'],
+    [40, 0, 'left'], [-40, 0, 'right'], [34, 30, 'left'], [-34, 30, 'right'], [34, -30, 'left'], [-34, -30, 'right'], [0, 44, 'center'], [0, -44, 'center']];
+  function placeFlapNames(chart) {
+    const full = chart._fullLayout, marks = chart.marks || [], knots = chart.knots || [];
+    if (!full || !full._size) return;
+    const size = full._size, xr = full.xaxis.range, yr = full.yaxis.range;
+    const px = x => (x - xr[0]) / (xr[1] - xr[0]) * size.w, py = y => (yr[1] - y) / (yr[1] - yr[0]) * size.h;
+    const lines = knots.filter(Boolean).map(line => line.x.map((x, i) => [px(x), py(line.y[i])]));
+    // Whether the stretch a-b passes through the box (grown by 2 px).
+    const crosses = (a, b, r) => {
+      let from = 0, to = 1;
+      for (const [start, d, low, high] of [[a[0], b[0] - a[0], r.left - 2, r.left + r.w + 2], [a[1], b[1] - a[1], r.top - 2, r.top + r.h + 2]]) {
+        if (d === 0) { if (start < low || start > high) return false; continue; }
+        const t0 = (low - start) / d, t1 = (high - start) / d;
+        from = Math.max(from, Math.min(t0, t1)); to = Math.min(to, Math.max(t0, t1));
+      }
+      return from <= to;
+    };
+    const overlap = (r, o) => r.left < o.left + o.w && o.left < r.left + r.w && r.top < o.top + o.h && o.top < r.top + r.h;
+    const taken = marks.map(mark => ({left: px(mark.x) - 7, top: py(mark.y) - 7, w: 14, h: 14, mark}));
+    const annotations = marks.map(mark => {
+      const w = 5.9 * mark.text.length + 4, h = 14, x = px(mark.x), y = py(mark.y);
+      const box = ([dx, dy, anchor]) => ({left: x + dx - (anchor === 'right' ? w : anchor === 'center' ? w / 2 : 0), top: y - dy - h / 2, w, h});
+      // A mark lying on this name's own mark (99% and 100% on the F-16A) is not in its way.
+      const cost = spot => {
+        const r = box(spot);
+        return (r.left < 0 || r.left + w > size.w || r.top < 0 || r.top + h > size.h ? 1000 : 0) +
+          100 * taken.filter(o => !(o.mark && Math.hypot(o.left + 7 - x, o.top + 7 - y) < 10) && overlap(r, o)).length +
+          10 * lines.reduce((n, line) => n + line.slice(1).filter((point, i) => crosses(line[i], point, r)).length, 0);
+      };
+      const costs = NAME_SPOTS.map(cost), spot = NAME_SPOTS[costs.indexOf(Math.min(...costs))];
+      taken.push(box(spot));
+      return {x: mark.x, y: mark.y, text: mark.text, showarrow: false, xshift: spot[0], yshift: spot[1], xanchor: spot[2], font: {color: mark.color, size: 11}};
+    });
+    if (JSON.stringify(annotations) !== JSON.stringify((chart.layout.annotations || []).map(({x, y, text, showarrow, xshift, yshift, xanchor, font}) => ({x, y, text, showarrow, xshift, yshift, xanchor, font}))))
+      Plotly.relayout(chart, {annotations});
+  }
   function renderFlaps(list) {
     const traces = [], marks = [];
     for (const d of list) {
       const name = entryName(d);
       for (const segment of d.result.flaps.limits) {
-        const [label, dash, along] = LIMITS[segment.kind], points = dense(segment.points, along), group = `${d.entry.id}-${segment.kind}`;
+        const [label, dash] = LIMITS[segment.kind], points = segment.points, group = `${d.entry.id}-${segment.kind}`;
         traces.push({type: 'scatter', mode: 'lines', x: points.map(p => p[0]), y: points.map(p => p[1]), name: `${name} · ${label.toLowerCase()}`,
           legendgroup: group, showlegend: !traces.some(t => t.legendgroup === group), line: {color: d.color, width: 2.4, dash}, hoverlabel: {bordercolor: d.color},
-          ...(segment.kind === 'retraction_mach' && {customdata: points.map(p => p[0] / d.result.flaps.ias_per_mach)}),
+          ...(segment.kind === 'retraction_mach' && {customdata: points.map(p => p[0] / d.result.flaps.ias_per_mach), knotData: x => x / d.result.flaps.ias_per_mach}),
           hovertemplate: `%{y:.0f}% · ${segment.kind === 'retraction_mach' ? 'Mach %{customdata:.2f} · ' : ''}%{x:,.0f} km/h IAS<extra>${escapeText(name)} · ${label.toLowerCase()}</extra>`});
       }
       // The flap settings this aircraft has (Leo, 2026-12-10), each marked where its extension meets the limit.
@@ -418,23 +494,9 @@
     const speeds = traces.flatMap(t => t.x), low = Math.min(...speeds), high = Math.max(...speeds), pad = Math.max(10, .04 * (high - low));
     const from = speeds.length ? Math.max(0, low - pad) : 0, to = speeds.length ? high + pad : 1;
     layout.xaxis = {...axisStyle, title: {text: 'Forward IAS (km/h)', standoff: 8, font: {size: 13}}, range: [from, to]};
-    layout.yaxis = {...axisStyle, title: {text: 'Flap extension (%)', standoff: 8, font: {size: 13}}, range: [0, 104]};
-    // Setting names beside their marks: right of the mark, else left, above or below, so that none covers another
-    // (placed for the first view's axes).
-    const chart = el('plane-flaps-chart'), width = Math.max(200, chart.clientWidth - layout.margin.l - layout.margin.r), height = Math.max(120, chart.clientHeight - layout.margin.t - layout.margin.b);
-    const at = mark => [(mark.x - from) / (to - from) * width, (104 - mark.y) / 104 * height];
-    // The marks themselves are in the way too (not a label's own mark, nor one lying on it: 99% and 100% on the F-16A).
-    const placed = marks.map(mark => { const [px, py] = at(mark); return {left: px - 8, top: py - 8, w: 16, h: 16, mark}; });
-    layout.annotations = marks.sort((p, q) => q.y - p.y || p.x - q.x).map(mark => {
-      const w = 5.9 * mark.text.length + 4, h = 15, [px, py] = at(mark);
-      const spots = [[12, 0, 'left'], [-12, 0, 'right'], [0, 16, 'center'], [0, -16, 'center'], [12, 15, 'left'], [12, -15, 'left'], [-12, 15, 'right'], [-12, -15, 'right'],
-        [0, 31, 'center'], [0, -31, 'center'], [12, 30, 'left'], [-12, -30, 'right'], [12, -30, 'left'], [-12, 30, 'right']];
-      const box = ([dx, dy, anchor]) => ({left: px + dx - (anchor === 'right' ? w : anchor === 'center' ? w / 2 : 0), top: py - dy - h / 2, w, h});
-      const clear = spot => { const r = box(spot); return r.left >= 0 && r.left + w <= width && !placed.some(o => !(o.mark && Math.hypot(o.left + 8 - px, o.top + 8 - py) < 10) && r.left < o.left + o.w && o.left < r.left + r.w && r.top < o.top + o.h && o.top < r.top + r.h); };
-      const spot = spots.find(clear) || spots[0];
-      placed.push(box(spot));
-      return {x: mark.x, y: mark.y, text: mark.text, showarrow: false, xshift: spot[0], yshift: spot[1], xanchor: spot[2], font: {color: mark.color, size: 11}};
-    });
+    layout.yaxis = {...axisStyle, title: {text: 'Flap extension (%)', standoff: 8, font: {size: 13}}, range: [0, 110], tickvals: [0, 20, 40, 60, 80, 100]};
+    layout.annotations = [];
+    el('plane-flaps-chart').marks = marks.sort((p, q) => q.y - p.y || p.x - q.x);
     draw('plane-flaps-chart', list, traces, layout, 'flap-speeds');
   }
   // Radiators (Leo, 2026-12-10; the engine settings calculator's curves): against opening, each pilot-controlled
@@ -442,7 +504,7 @@
   // (water or cylinder head) solid, the oil radiator dashed, in the aircraft's colour.
   // Supercharger gear switch (Leo, 2026-12-10): the altitude where each gear takes over against indicated airspeed, at
   // the popup's throttle and propeller pitch; the faster the flight, the more ram air and the higher the switch. The
-  // points are solved (one every 200 m of altitude) and the hover reads them only; the lines between are straight.
+  // points are solved (one every 200 m of altitude); the lines between are straight and the hover reads along them.
   const GEAR_DASH = ['solid', 'dash', 'dot', 'dashdot'];
   function renderGears(list) {
     const traces = [];
@@ -486,7 +548,7 @@
     if (event.detail === 'plane' && catalog())
       sidebarRows.aircraft = entries.map(({id, aircraft_id, version}) => ({id, aircraft_id, ...(version ? {version} : {})}));
   });
-  const resize = () => { for (const id of ['plane-flaps-chart', 'plane-gears-chart', 'plane-factor-chart', 'plane-drag-chart']) { const chart = el(id); if (chart.data && chart.clientWidth) Plotly.Plots.resize(chart); } };
+  const resize = () => { for (const id of ['plane-flaps-chart', 'plane-gears-chart', 'plane-factor-chart', 'plane-drag-chart']) { const chart = el(id); if (chart.data && chart.clientWidth) Promise.resolve(Plotly.Plots.resize(chart)).then(() => follow(chart)); } };
   document.addEventListener('tool-tab-change', event => {
     if (event.detail !== 'plane') return;
     if (sidebarRows.aircraft && catalog()) {
