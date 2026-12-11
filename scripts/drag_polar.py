@@ -25,7 +25,8 @@ uses for wing forces at the set sweep (the six wing panel areas).
 
 Range: by default each curve runs between the angles where a wing half reaches the negative and the positive critical
 angle of its polar (the stall); a manual range may run past them. Where no elevator command inside the range trims the
-aircraft the curve stops, at the exact angle where the trim runs out.
+aircraft the curve stops, at the exact angle where the trim runs out. No curve is drawn at a Mach number the aircraft
+cannot fly in that configuration (`unavailable`: wing sweep, VNE, Mach limit, flaps).
 """
 import json
 import math
@@ -175,12 +176,14 @@ class Polar:
 
 
 def unavailable(solver, mach):
-    """Why no curve is drawn at this Mach number, or None: the set wing sweep is unavailable there, or the set flap
-    extension cannot be held at that speed (Leo, 2026-12-10: "for speeds where flaps cannot be extended the curves
-    should not be displayed"). The EM chart's own flap rule (flap_model.violations, the game's quantities) at the
-    curve's airspeed: the flaps retract automatically (by indicated airspeed or Mach, the mechanism lock, the sweep
-    dependency) or they break (above the damage speed of that extension). The whole curve goes, since the speed is the
-    curve's own."""
+    """Why no curve is drawn at this Mach number, or None. The EM chart's own limits (the game's quantities), judged at
+    the curve's airspeed; the whole curve goes, since the speed is the curve's own:
+    - the set wing sweep is unavailable at that Mach number;
+    - the speed is above the wing's VNE (indicated airspeed) or its Mach limit (Leo, 2026-12-10: asked "are you
+      imposing VNE limits as well?" and picked applying both), as em_solver.certify judges them;
+    - the set flap extension cannot be held there (Leo, 2026-12-10: "for speeds where flaps cannot be extended the
+      curves should not be displayed"; flap_model.violations): the flaps retract automatically (by indicated airspeed
+      or Mach, the mechanism lock, the sweep dependency) or they break (above the damage speed of that extension)."""
     from flap_model import violations
     from wing_sweep import available as available_sweep
     if solver.has_sweep:
@@ -188,6 +191,9 @@ def unavailable(solver, mach):
         if not low - 1e-7 <= solver.model['sweep'] <= high + 1e-7:return 'Wing sweep unavailable at this Mach'
     altitude = float(solver.config['altitude_m'])
     air = cache([f32(float(mach) * float(speed_of_sound(altitude))), 0., 0.], altitude)
+    strength = solver.model['geometry']['strength']
+    if air['ias_u'] > strength['ias']:return f"Above VNE ({float(strength['ias']) * 3.6:.0f} km/h IAS)"
+    if air['mach'] > strength['mach']:return f"Above the Mach limit ({float(strength['mach']):g})"
     reasons = violations(solver.flap_profile, solver.config['flaps_percent'], air['ias_u'], air['mach'], True,
                          solver.model['sweep'] if solver.has_sweep else None)
     if 'flap automatic retraction' in reasons:return 'Flaps retract at this speed'

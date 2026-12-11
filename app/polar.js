@@ -350,7 +350,7 @@
         // Every curve a solid line in the aircraft's colour, its Mach number written at its end (Leo, 2026-12-10); one
         // legend row per aircraft, which shows or hides all of its curves.
         const name = `${entryName(d)} · ${machText(curve.mach)}`;
-        if (!curve.segments.length) { missing.push(`${name}: ${(curve.unavailable || 'no trimmed state').toLowerCase()}`); return; }
+        if (!curve.segments.length) { const why = curve.unavailable || 'No trimmed state'; missing.push(`${name}: ${why[0].toLowerCase()}${why.slice(1)}`); return; }
         curve.segments.forEach((segment, n) => {
           // The calculated points (knots) of this trace, kept beside it: the hover points are laid along the line
           // between them (hoverPoints) and the labels are placed against them.
