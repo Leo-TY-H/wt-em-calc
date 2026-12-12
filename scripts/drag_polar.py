@@ -15,7 +15,8 @@ One point of a curve is the aircraft in steady symmetric flow:
 - thrust off: no engine or propeller force or moment, no propeller wash on the wing or tail, no gyroscopic moment;
 - trimmed: the elevator command (stick plus trim, within the game's own steady command range at that indicated
   airspeed) that brings the aerodynamic pitching moment about the centre of gravity to zero; ailerons and rudder
-  neutral. The lift and drag of the deflected surfaces are in the coefficients;
+  neutral. The lift and drag of the deflected surfaces are in the coefficients. Optionally neutral instead (Leo,
+  2026-12-12): the elevator command at zero too, with the pitching moment left unbalanced and reported;
 - steady lag states: the wing-angle, wing-lift and body-angle histories equal their current values (the fixed point of
   the game's per-frame laws at constant flow), and the spin state is zero. Past the stall the game grows a spin state
   with time; the polar is the state before any has built up.
@@ -270,7 +271,7 @@ def row(polar, state):
             *(share[0] for share in shares), *(share[1] for share in shares)]
 
 
-def curve(solver, mach, alpha_range, step=STEP_DEG):
+def curve(solver, mach, alpha_range, step=STEP_DEG, neutral=False):
     """One Mach number's polar: dict(mach, speed_kmh, segments: [{start, end, rows}], unavailable). A segment is an
     unbroken run of trimmed states; start/end say what ends it: 'negative stall', 'positive stall', 'elevator limit',
     'VNE', 'flaps break', 'flaps retract', 'trim jump' or 'range'. rows hold COLUMNS, then the lift and the drag
@@ -279,15 +280,24 @@ def curve(solver, mach, alpha_range, step=STEP_DEG):
     Every angle of the drawn grid (whole multiples of `step`) is judged, outward from the middle, each state seeding the
     next one's trim. A segment is a run of neighbouring grid angles that all hold; an angle that does not hold always
     ends one (nothing is drawn across it), at the exact angle found between the two. Two neighbours whose trims lie far
-    apart are on different trim solutions: the line is not drawn between them either."""
+    apart are on different trim solutions: the line is not drawn between them either.
+
+    neutral (Leo, 2026-12-12: "add option for neutral control surface polar"): the elevator command is zero at every
+    angle (stick and trim centred, the surfaces where the game puts them for that), with no trim; the pitching moment
+    is whatever results, and is reported. The stall and the speed limits end such a curve as they end a trimmed one."""
     polar = Polar(solver, mach)
     result = dict(mach=float(mach), speed_kmh=polar.speed * 3.6, segments=[], unavailable=unavailable(solver, mach))
     if result['unavailable']:return result, polar
     manual = alpha_range is not None
+    fixed = {}
 
     def judge(alpha, guess=None):
         """(state, why not) at one angle: why not is None for a point of the curve."""
-        state, trimmed = polar.trim(alpha, guess)
+        if neutral:
+            key = round(alpha, 9)
+            if key not in fixed:fixed[key] = polar.state(alpha, 0.)
+            state, trimmed = fixed[key], True
+        else:state, trimmed = polar.trim(alpha, guess)
         if not manual and state['stall_margin'] < 0.:return state, 'positive stall'
         if not manual and state['negative_stall_margin'] < 0.:return state, 'negative stall'
         limit = speed_limit(solver, state)
@@ -389,15 +399,16 @@ def configured(name, configuration):
     return TrimSolver(name, settings(dict(json.loads(configuration), aircraft=[name])))
 
 
-def point(name, configuration, mach, alpha, command):
-    """The exact trimmed state at one angle of attack (a click between two drawn points): dict(row). command: the
-    elevator command read off the drawn curve there, which picks the same trim where there are several."""
+def point(name, configuration, mach, alpha, command, neutral=False):
+    """The exact state at one angle of attack (a click between two drawn points): dict(row). command: the elevator
+    command read off the drawn curve there, which picks the same trim where there are several; neutral: the state with
+    the elevator command at zero instead of the trimmed one."""
     with LOCK:
         solver = configured(name, configuration)
         why = unavailable(solver, mach)
         if why:raise ValueError(why)
         polar = Polar(solver, mach)
-        state, trimmed = polar.trim(alpha, command)
+        state, trimmed = (polar.state(alpha, 0.), True) if neutral else polar.trim(alpha, command)
         limit = speed_limit(solver, state)
         if limit:raise ValueError({'VNE': 'Above VNE', 'flaps break': 'Flaps break at this speed', 'flaps retract': 'Flaps retract at this speed'}[limit])
         if not trimmed:raise ValueError('No trimmed state at this angle of attack')
@@ -405,20 +416,20 @@ def point(name, configuration, mach, alpha, command):
 
 
 @lru_cache(maxsize=64)
-def compute(name, configuration, machs, alpha_range):
+def compute(name, configuration, machs, alpha_range, neutral=False):
     entry = AIRCRAFT[name]
     started = time.perf_counter()
     with LOCK:
         solver = configured(name, configuration)
         curves, evaluations = [], 0
         for mach in machs:
-            result, polar = curve(solver, mach, alpha_range)
+            result, polar = curve(solver, mach, alpha_range, neutral=neutral)
             curves.append(result);evaluations += polar.evaluations
         geometry = solver.model['geometry']
         return dict(aircraft_id=name, name=entry['name'], altitude_m=float(solver.config['altitude_m']),
                     wing_area_m2=float(geometry['area']), mean_chord_m=float(geometry['area']) / float(geometry['span']),
                     mass_kg=float(solver.mass['mass']), flaps_percent=float(solver.config['flaps_percent']),
-                    alpha_range=list(alpha_range) if alpha_range else None, columns=list(COLUMNS), parts=list(PARTS),
+                    alpha_range=list(alpha_range) if alpha_range else None, controls='neutral' if neutral else 'trimmed', columns=list(COLUMNS), parts=list(PARTS),
                     curves=curves, evaluations=evaluations, elapsed_s=time.perf_counter() - started)
 
 
@@ -426,8 +437,9 @@ def request(body):
     """POST /api/polar: {aircraft, settings, mach, alpha_range}. settings: the EM page's per-aircraft settings (what its
     entries carry); mach: up to MAX_CURVES Mach numbers; alpha_range: null for stall to stall, or [low, high] in
     degrees of body angle of attack.
+    controls: 'trimmed' (default) or 'neutral' (elevator command zero, no trim).
     With alpha (and one Mach number; command optional): the exact state at that angle of attack instead, {row}."""
-    known = {'aircraft', 'settings', 'mach', 'alpha_range', 'alpha', 'command'}
+    known = {'aircraft', 'settings', 'mach', 'alpha_range', 'alpha', 'command', 'controls'}
     if set(body) - known:raise ValueError('Unknown field: ' + ', '.join(sorted(set(body) - known)))
     name = body.get('aircraft')
     if not isinstance(name, str) or name not in AIRCRAFT:raise ValueError('Unknown aircraft')
@@ -439,16 +451,19 @@ def request(body):
     if (not isinstance(machs, list) or not 1 <= len(machs) <= MAX_CURVES or not all(number(m) and MACH_LIMITS[0] <= m <= MACH_LIMITS[1] for m in machs)
             or len(set(machs)) != len(machs)):
         raise ValueError(f'mach must be 1 to {MAX_CURVES} different Mach numbers between {MACH_LIMITS[0]} and {MACH_LIMITS[1]}')
+    controls = body.get('controls', 'trimmed')
+    if controls not in ('trimmed', 'neutral'):raise ValueError("controls must be 'trimmed' or 'neutral'")
+    neutral = controls == 'neutral'
     configuration = json.dumps(raw, sort_keys=True)  # canonical, so equal settings share a result
     if body.get('alpha') is not None:
         alpha, command = body['alpha'], body.get('command')
         if len(machs) != 1 or not number(alpha) or not ALPHA_LIMITS[0] <= alpha <= ALPHA_LIMITS[1] or command is not None and not (number(command) and -1. <= command <= 1.):
             raise ValueError('A point needs one Mach number, an angle of attack in range and, if given, an elevator command between -1 and 1')
-        return point(name, configuration, float(machs[0]), float(alpha), None if command is None else float(command))
+        return point(name, configuration, float(machs[0]), float(alpha), None if command is None else float(command), neutral)
     alpha_range = body.get('alpha_range')
     if alpha_range is not None:
         if (not isinstance(alpha_range, list) or len(alpha_range) != 2 or not all(number(a) and ALPHA_LIMITS[0] <= a <= ALPHA_LIMITS[1] for a in alpha_range)
                 or alpha_range[1] - alpha_range[0] < 1.):
             raise ValueError(f'alpha_range must be two angles between {ALPHA_LIMITS[0]:g} and {ALPHA_LIMITS[1]:g} degrees, at least 1 degree apart')
         alpha_range = tuple(float(a) for a in alpha_range)
-    return compute(name, configuration, tuple(sorted(float(m) for m in machs)), alpha_range)
+    return compute(name, configuration, tuple(sorted(float(m) for m in machs)), alpha_range, neutral)

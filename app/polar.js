@@ -3,7 +3,8 @@
 // numbers, for up to eight aircraft at their settings (POST /api/polar, scripts/drag_polar.py). Laid out like the
 // engine page; uses app.js's catalog (state.meta), api(), name helpers, settings rules and loadout editor.
 // Each entry carries the EM page's own settings object (app.js aircraftConditions); the popup holds the fields that
-// change the aircraft's shape or balance (thrust is off, so throttle and propeller settings are left out). A row that
+// change the aircraft's shape or balance (thrust is off, so throttle and propeller settings are left out; no control
+// mode either). A row that
 // comes over from the EM page brings its settings; changes made here stay on this page.
 (() => {
   'use strict';
@@ -12,9 +13,9 @@
   if (!root) return;
   const MAX = 8, MACH = {low: .05, high: 3.5, max: 8, start: [.3, .6, .9]}, ALPHA = {low: -89, high: 89, start: [-10, 30]};
   // The coefficients' symbols, subscripted (Leo, 2026-12-10), in the page's HTML and in Plotly's text alike.
-  const CL = 'C<sub>L</sub>', CD = 'C<sub>D</sub>';
+  const CL = 'C<sub>L</sub>', CD = 'C<sub>D</sub>', CM = 'C<sub>m</sub>';
   const EMPTY = '<div class="empty"><span class="empty-glyph">⌁</span><h2>Add an aircraft and press Calculate</h2></div>';
-  const ENDS = {'positive stall': 'Positive stall', 'negative stall': 'Negative stall', 'elevator limit': 'Elevator limit', VNE: 'VNE', 'flaps break': 'Flaps break',
+  const ENDS = {'positive stall': 'Positive stall', 'negative stall': 'Negative stall', 'elevator limit': 'Trim authority limit', VNE: 'VNE', 'flaps break': 'Flaps break',
     'flaps retract': 'Flaps retract', 'trim jump': 'Trim jumps'};
   const PART_NAMES = {wing: 'Wing', fuselage: 'Fuselage', horizontal_tail: 'Horizontal tail', vertical_tail: 'Vertical tail', gear: 'Landing gear',
     radiators: 'Radiators', stores: 'Stores', controls: 'Ailerons'};
@@ -30,6 +31,7 @@
     <div class="field contour-settings"><span>Mach</span><div id="polar-mach-levels" class="contour-levels"></div><div class="contour-add"><input id="polar-mach-input" type="number" min="${MACH.low}" max="${MACH.high}" step="any" aria-label="New Mach number" placeholder="New Mach"><button id="polar-mach-add" type="button">Add</button></div><span id="polar-mach-status" class="hint" role="status"></span></div>
     <div class="field">Angle of attack<div class="mode-switch" role="radiogroup" aria-label="Angle of attack range"><label><input type="radio" name="polar-range" value="stall" checked><span>Pre-stall</span></label><label><input type="radio" name="polar-range" value="manual"><span>Custom range</span></label></div></div>
     <div class="field" id="polar-alpha-field" hidden><div class="field-label">Angle of attack range <span>°</span></div><div class="two-inputs"><input id="polar-alpha-min" aria-label="Lowest angle of attack" type="number" min="${ALPHA.low}" max="${ALPHA.high}" step="any" value="${ALPHA.start[0]}" required><span>→</span><input id="polar-alpha-max" aria-label="Highest angle of attack" type="number" min="${ALPHA.low}" max="${ALPHA.high}" step="any" value="${ALPHA.start[1]}" required></div></div>
+    <div class="field">Controls<div class="mode-switch" role="radiogroup" aria-label="Controls"><label><input type="radio" name="polar-controls" value="trimmed" checked><span>Trimmed</span></label><label><input type="radio" name="polar-controls" value="neutral"><span>Neutral</span></label></div></div>
     <div class="field">Axes<div class="mode-switch control-mode-switch" role="radiogroup" aria-label="Axes"><label><input type="radio" name="polar-axes" value="polar" checked><span>Polar</span></label><label><input type="radio" name="polar-axes" value="cl"><span>C<sub>L</sub> vs AoA</span></label><label><input type="radio" name="polar-axes" value="cd"><span>C<sub>D</sub> vs AoA</span></label></div></div>
     <div class="sidebar-actions"><p id="polar-ready" class="hint" hidden></p>
       <div class="action-row"><button id="polar-run" class="primary-button" type="submit" disabled>Calculate</button><button id="polar-reset" class="secondary-button reset-button" type="button">Reset</button></div></div>
@@ -56,9 +58,6 @@
       <div class="field loadout-field"><div class="loadout-field-heading"><span>Loadout</span><button type="button" id="polar-loadout-edit" class="text-button">Change…</button></div>
         <div id="polar-loadout-summary" class="loadout-summary"></div><small id="polar-loadout-detail"></small></div>
       <div class="divider"></div>
-      <div class="field">Control mode<div class="mode-switch control-mode-switch" role="radiogroup" aria-label="Control mode">${Object.entries(CONTROL_MODES).map(([k, m]) =>
-        `<label><input type="radio" name="polar-control-mode" value="${k}"><span>${m.label}</span></label>`).join('')}</div></div>
-      <div class="divider"></div>
       <label id="polar-vehicle-field" class="field" hidden>Armament variant<select id="polar-vehicle"></select></label>
       <label class="field">Additional mass at CG<div class="input-unit"><input id="polar-mass" type="number" min="0" max="5000" step="any" value="0" aria-label="Additional mass at CG"><span>kg</span></div></label>
       <div class="divider"></div>
@@ -73,9 +72,13 @@
   // The Mach number as it was typed, so two close ones stay apart in labels and details.
   const machText = m => 'M ' + (Number.isInteger(m) ? m.toFixed(1) : String(m));
   // The request carries the entry's settings as the EM page sends an entry's (normalized for the aircraft and build).
-  const settingsOf = entry => requestConditions(aircraftConditions(entry.aircraft_id, entry.c, entry.version));
-  // One cached curve per entry settings, Mach number and angle range.
-  const key = (entry, mach, range) => JSON.stringify({aircraft: entry.aircraft_id, settings: settingsOf(entry), version: entry.version, mach, range});
+  // No control mode on this page (Leo, 2026-12-12): the polar is the airframe's, with no Instructor limit, so every
+  // row is calculated in the default mode whatever it carries from the EM page (the mode only sets how stores shift
+  // the centre of gravity).
+  const settingsOf = entry => ({...requestConditions(aircraftConditions(entry.aircraft_id, entry.c, entry.version)),
+    instructor: true, torque_gyro: false, ...('autotrim' in state.meta.defaults ? {autotrim: true} : {})});
+  // One cached curve per entry settings, Mach number, angle range and controls (trimmed or neutral).
+  const key = (entry, mach, range, controls = 'trimmed') => JSON.stringify({aircraft: entry.aircraft_id, settings: settingsOf(entry), version: entry.version, mach, range, controls});
 
   // ---- Aircraft list and cards (as the engine page) ----------------------------------------
   function populate() {
@@ -163,9 +166,6 @@
     el('polar-vehicle-field').hidden = !variants || Object.keys(variants).length < 2;
     el('polar-vehicle').innerHTML = variants ? Object.keys(variants).map(v => `<option value="${escapeText(v)}">${escapeText(a.vehicle_names?.find(n => n.vehicle_id === v)?.display_name || v)}</option>`).join('') : '';
     if (variants) el('polar-vehicle').value = c.ammunition_vehicle;
-    root.querySelector(`input[name=polar-control-mode][value=${controlMode(c)}]`).checked = true;
-    // A server without the autotrim setting (older release) has no Realistic mode.
-    root.querySelector('input[name=polar-control-mode][value=realistic]').closest('label').hidden = !('autotrim' in state.meta.defaults);
     el('polar-apply-all').disabled = entries.length < 2; el('polar-apply-status').textContent = '';
     showLoadoutSummary(entry);
     syncSettings();
@@ -191,11 +191,8 @@
     const entry = editingEntry(); if (!entry) return;
     const c = entry.c, number = (id, old) => { const v = Number(el(id).value); return el(id).checkValidity() && Number.isFinite(v) ? v : old; };
     for (const [id, k] of Object.entries(RANGES)) if (k !== 'booster_fuel_percent' || c[k] !== undefined) c[k] = Number(el('polar-' + id).value);
-    const mode = root.querySelector('input[name=polar-control-mode]:checked')?.value || 'mouse_aim';
     Object.assign(c, {altitude_m: number('polar-altitude', c.altitude_m), extra_mass_kg: number('polar-mass', c.extra_mass_kg),
-      manual_engine_controls: el('polar-manual').checked,
-      control_mode: mode, instructor: CONTROL_MODES[mode].instructor, torque_gyro: !CONTROL_MODES[mode].autotrim,
-      ...('autotrim' in state.meta.defaults ? {autotrim: CONTROL_MODES[mode].autotrim} : {})});
+      manual_engine_controls: el('polar-manual').checked});
     if (!aircraftOf(entry)?.has_flaps) c.flaps_percent = 0;
     syncSettings();
     el('polar-apply-status').textContent = ''; updateForm();
@@ -286,6 +283,9 @@
   // With a chart on the page a change of the range recalculates at once, as a change of the Mach list does.
   root.querySelectorAll('input[name=polar-range]').forEach(input => input.addEventListener('change', () => { updateForm(); if (shown) calculate(); }));
   for (const id of ['polar-alpha-min', 'polar-alpha-max']) el(id).addEventListener('change', () => { updateForm(); if (shown) calculate(); });
+  // Trimmed (the elevator balances the aircraft in pitch at every angle) or neutral (stick and trim centred, the
+  // pitching moment left as it is; Leo, 2026-12-12).
+  root.querySelectorAll('input[name=polar-controls]').forEach(input => input.addEventListener('change', () => { if (shown) calculate(); }));
   // The axes are a matter of drawing: the same curves the other way round.
   root.querySelectorAll('input[name=polar-axes]').forEach(input => input.addEventListener('change', () => { el('polar-inspector').hidden = true; render(); }));
   el('polar-form').addEventListener('input', event => { if (event.target.type === 'number' && event.target.id.startsWith('polar-alpha')) updateForm(); });
@@ -294,6 +294,7 @@
     for (const e of entries) e.c = settingsFor(e.aircraft_id, null, e.version);
     machs = [...MACH.start]; renderMachs(); el('polar-mach-status').textContent = '';
     root.querySelector('input[name=polar-range][value=stall]').checked = true; root.querySelector('input[name=polar-axes][value=polar]').checked = true;
+    root.querySelector('input[name=polar-controls][value=trimmed]').checked = true;
     [el('polar-alpha-min').value, el('polar-alpha-max').value] = ALPHA.start;
     // The chart goes too: what it showed was calculated for the settings just put back.
     shown = null; el('polar-version-changes').hidden = true;
@@ -309,20 +310,20 @@
   }
   async function calculate() {
     if (running || !entries.length || el('polar-run').disabled) return;
-    const wanted = [...entries], list = [...machs], range = alphaRange();
+    const wanted = [...entries], list = [...machs], range = alphaRange(), controls = checked('polar-controls');
     showError(''); busy(true);
     try {
       for (const [i, entry] of wanted.entries()) {
-        const missing = list.filter(m => !results.has(key(entry, m, range)));
+        const missing = list.filter(m => !results.has(key(entry, m, range, controls)));
         if (missing.length) {
           const result = await api('/api/polar', {method: 'POST', headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({aircraft: entry.aircraft_id, settings: settingsOf(entry), mach: missing, alpha_range: range})}, entry.version);
+            body: JSON.stringify({aircraft: entry.aircraft_id, settings: settingsOf(entry), mach: missing, alpha_range: range, controls})}, entry.version);
           const {curves, ...info} = result;
-          for (const curve of curves) results.set(key(entry, missing.find(m => Math.abs(m - curve.mach) < 1e-9), range), {info, curve});
+          for (const curve of curves) results.set(key(entry, missing.find(m => Math.abs(m - curve.mach) < 1e-9), range, controls), {info, curve});
         }
         el('polar-run').style.setProperty('--progress', `${(i + 1) / wanted.length * 100}%`);
       }
-      shown = {machs: list, range, entries: wanted.map(e => structuredClone(e))};
+      shown = {machs: list, range, controls, entries: wanted.map(e => structuredClone(e))};
       el('polar-inspector').hidden = true; render();
       window.GameVersions?.changes(el('polar-version-changes'), wanted.map(e => ({id: e.aircraft_id, kind: 'fm', version: e.version, name: cleanName(aircraftOf(e)?.name || e.aircraft_id)})));
     } catch (error) { showError(error.message); }
@@ -340,7 +341,7 @@
     if (!shown) return [];
     return shown.entries.map(e => {
       const index = current(e) ? entries.findIndex(x => x.id === e.id) : -1;
-      const curves = shown.machs.map(m => results.get(key(e, m, shown.range))).filter(Boolean);
+      const curves = shown.machs.map(m => results.get(key(e, m, shown.range, shown.controls))).filter(Boolean);
       return index < 0 || !curves.length ? null : {entry: e, index, color: entryColors[index], info: curves[0].info, curves: curves.map(c => c.curve)};
     }).filter(Boolean).map((d, _, all) => ({...d, repeated: all.filter(o => o.entry.aircraft_id === d.entry.aircraft_id).length > 1}));
   }
@@ -355,10 +356,10 @@
       chart.innerHTML = EMPTY; el('polar-inspector').hidden = true; return;
     }
     // Polar: CL up against CD across (the convention); or either coefficient against the angle of attack.
-    const view = checked('polar-axes'), traces = [], missing = [], listed = new Set();
+    const view = checked('polar-axes'), traces = [], missing = [], listed = new Set(), neutral = shown.controls === 'neutral';
     drawn = [];
     for (const d of list) {
-      const A = column(d, 'alpha_deg'), L = column(d, 'cl'), D = column(d, 'cd'), E = column(d, 'elevator_deg');
+      const A = column(d, 'alpha_deg'), L = column(d, 'cl'), D = column(d, 'cd'), E = column(d, 'elevator_deg'), M = column(d, 'cm');
       d.curves.forEach(curve => {
         // Every curve a solid line in the aircraft's colour, its Mach number written at its end (Leo, 2026-12-10); one
         // legend row per aircraft, which shows or hides all of its curves.
@@ -369,12 +370,12 @@
           // between them (hoverPoints) and the labels are placed against them.
           const rows = segment.rows, last = rows.length - 1, xi = view === 'polar' ? D : A, yi = view === 'cd' ? D : L;
           const end = i => ENDS[i === 0 ? segment.start : i === last ? segment.end : ''] || '';
-          const knot = (r, i) => [r[A], r[L], r[D], r[L] / r[D], r[E], end(i) ? '<br>' + end(i) : ''];
+          const knot = (r, i) => [r[A], r[L], r[D], r[L] / r[D], r[E], end(i) ? '<br>' + end(i) : '', r[M]];
           drawn.push({d, curve, rows, cols: {A, L, D, E, C: column(d, 'command')}, xi: [A, L, D].indexOf(xi), yi: [A, L, D].indexOf(yi), knot, at: rows.map((_, i) => [i, 0])});
-          traces.push({type: 'scatter', mode: 'lines', x: rows.map(r => r[xi]), y: rows.map(r => r[yi]), name: entryName(d), legendgroup: d.entry.id, showlegend: !listed.has(d.entry.id),
+          traces.push({type: 'scatter', mode: 'lines', x: rows.map(r => r[xi]), y: rows.map(r => r[yi]), name: entryName(d) + (neutral ? ' · neutral controls' : ''), legendgroup: d.entry.id, showlegend: !listed.has(d.entry.id),
             meta: {entry: d.entry.id, mach: curve.mach, segment: n, label: name, text: machText(curve.mach)}, line: {color: d.color, width: 2.4}, hoverlabel: {bordercolor: d.color},
             customdata: rows.map(knot),
-            hovertemplate: 'α %{customdata[0]:.2f}°<br>' + CL + ' %{customdata[1]:.3f}<br>' + CD + ' %{customdata[2]:.4f}<br>L/D %{customdata[3]:.2f}<br>Elevator %{customdata[4]:.1f}°%{customdata[5]}<extra>' + escapeText(name) + '</extra>'});
+            hovertemplate: 'α %{customdata[0]:.2f}°<br>' + CL + ' %{customdata[1]:.3f}<br>' + CD + ' %{customdata[2]:.4f}<br>L/D %{customdata[3]:.2f}<br>' + (neutral ? CM + ' %{customdata[6]:.4f}' : 'Elevator %{customdata[4]:.1f}°') + '%{customdata[5]}<extra>' + escapeText(name) + '</extra>'});
           listed.add(d.entry.id);
         });
       });
@@ -387,7 +388,7 @@
       hoverlabel: {bgcolor: '#0c0c0f', bordercolor: 'rgba(240,240,250,.35)', font: {color: '#f4f4fc', size: 12}},
       xaxis: view === 'polar' ? drag : angle, yaxis: view === 'cd' ? drag : lift,
       legend: {orientation: 'h', x: 0, y: 1.02, yanchor: 'bottom', font: {size: 12}, bgcolor: 'rgba(0,0,0,0)', itemdoubleclick: false},
-      uirevision: `${view}-${JSON.stringify(shown.range)}`, dragmode: 'pan', modebar: {bgcolor: 'rgba(0,0,0,0)', color: '#8a8a96', activecolor: '#f0f0fa'}};
+      uirevision: `${view}-${JSON.stringify(shown.range)}-${shown.controls}`, dragmode: 'pan', modebar: {bgcolor: 'rgba(0,0,0,0)', color: '#8a8a96', activecolor: '#f0f0fa'}};
     notes = [];
     if (missing.length) {
       // Curves with nothing to draw, named below the x axis title.
@@ -399,7 +400,7 @@
     layout.annotations = [...notes, ...(chart.layout?.uirevision === layout.uirevision ? chart.layout.annotations || [] : []).filter(a => a.xref === 'x')];
     if (!chart.classList.contains('js-plotly-plot')) chart.innerHTML = '';
     Plotly.react(chart, traces, layout, {responsive: true, displaylogo: false, scrollZoom: true, modeBarButtonsToRemove: ['select2d', 'lasso2d'],
-      toImageButtonOptions: {format: 'png', scale: 2, filename: 'WT-polar-' + list.map(d => d.entry.aircraft_id).join('-vs-')},
+      toImageButtonOptions: {format: 'png', scale: 2, filename: 'WT-polar-' + (neutral ? 'neutral-' : '') + list.map(d => d.entry.aircraft_id).join('-vs-')},
       modeBarButtonsToAdd: [{name: 'Download data (CSV)', icon: DATA_ICONS.csv, click: () => download('csv')},
                             {name: 'Download data (JSON)', icon: DATA_ICONS.json, click: () => download('json')}]}).then(refresh);
     for (const name of ['plotly_click', 'plotly_relayout', 'plotly_restyle']) chart.removeAllListeners?.(name);
@@ -416,7 +417,7 @@
       const lerp = c => rows[k][c] + (rows[k + 1][c] - rows[k][c]) * t;
       try {
         const answer = await api('/api/polar', {method: 'POST', headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({aircraft: d.entry.aircraft_id, settings: settingsOf(d.entry), mach: [curve.mach], alpha: lerp(cols.A), command: lerp(cols.C)})}, d.entry.version);
+          body: JSON.stringify({aircraft: d.entry.aircraft_id, settings: settingsOf(d.entry), mach: [curve.mach], alpha: lerp(cols.A), command: lerp(cols.C), controls: shown.controls})}, d.entry.version);
         if (drawn.includes(item)) inspect(d, curve, answer.row);
       } catch (error) { showError(error.message); }
     });
@@ -441,8 +442,8 @@
         if (Math.max(a, c) < 0 || Math.min(a, c) > W || Math.max(b, e) < 0 || Math.min(b, e) > H) return;
         const pieces = Math.min(HOVER_MOST, Math.ceil(Math.hypot(c - a, e - b) / HOVER_PIXELS));
         for (let j = 1; j < pieces; j++) {
-          const t = j / pieces, m = [0, 1, 2, 4].map(q => v[q] + (w[q] - v[q]) * t);
-          const value = [m[0], m[1], m[2], m[1] / m[2], m[3], ''];
+          const t = j / pieces, m = [0, 1, 2, 4, 6].map(q => v[q] + (w[q] - v[q]) * t);
+          const value = [m[0], m[1], m[2], m[1] / m[2], m[3], '', m[4]];
           x.push(value[item.xi]); y.push(value[item.yi]); custom.push(value); item.at.push([i, t]);
         }
       });
@@ -529,7 +530,7 @@
     el('polar-point-title').textContent = `${entryName(d)} · ${machText(curve.mach)} · α ${fmt(at('alpha_deg'), 2)}°`;
     el('polar-point').innerHTML = `<div class="point-grid">${section('POLAR', [
       ['Angle of attack', fmt(at('alpha_deg'), 2) + '°'], [CL, fmt(at('cl'), 4)], [CD, fmt(at('cd'), 5)], ['L/D', fmt(at('cl') / at('cd'), 2)],
-      ['Elevator', fmt(at('elevator_deg'), 2) + '°'], ['Mach', machText(curve.mach).slice(2)], ['True airspeed', fmt(curve.speed_kmh, 0) + ' km/h'], ['Altitude', fmt(info.altitude_m, 0) + ' m'],
+      ['Elevator', fmt(at('elevator_deg'), 2) + '°'], [CM, info.controls === 'neutral' ? fmt(at('cm'), 4) : null], ['Mach', machText(curve.mach).slice(2)], ['True airspeed', fmt(curve.speed_kmh, 0) + ' km/h'], ['Altitude', fmt(info.altitude_m, 0) + ' m'],
       ['Wing area', fmt(info.wing_area_m2, 2) + ' m²']])}${section('DRAG BY PART', shares(count, 5))}${section('LIFT BY PART', shares(0, 4))}</div>`;
   }
 
