@@ -25,8 +25,10 @@ uses for wing forces at the set sweep (the six wing panel areas).
 
 Range: by default each curve runs between the angles where a wing half reaches the negative and the positive critical
 angle of its polar (the stall); a manual range may run past them. Where no elevator command inside the range trims the
-aircraft the curve stops, at the exact angle where the trim runs out. No curve is drawn at a Mach number the aircraft
-cannot fly in that configuration (`unavailable`: wing sweep, VNE, Mach limit, flaps).
+aircraft the curve stops, at the exact angle where the trim runs out. The aircraft's speed limits apply as on the EM
+chart: nothing is drawn at a Mach number past the Mach limit, the flaps' Mach schedule or the sweep schedule
+(`unavailable`), and a state past VNE or a flap IAS limit on its own forward indicated airspeed is left out
+(`speed_limit`), so a curve just past such a limit keeps its high angle of attack part.
 """
 import json
 import math
@@ -47,7 +49,8 @@ MACH_LIMITS = (.05, 3.5)
 MAX_CURVES = 8
 ALPHA_LIMITS = (-89., 89.)
 STEP_DEG = .25          # spacing of the drawn points
-COARSE_DEG = 1.         # spacing of the first pass that finds where a curve starts and stops
+TRIM_JUMP = .25         # elevator command apart, between neighbouring drawn points, that marks another trim solution
+NEAR_END = .03          # elevator command this close to the end of its range: the gap between two points is checked
 END_TOLERANCE_DEG = 1e-3
 MOMENT_TOLERANCE = 1e-5  # trimmed: |Cm| about the centre of gravity (wing area x mean chord) below this
 COLUMNS = ('alpha_deg', 'cl', 'cd', 'elevator_deg', 'command', 'cm')
@@ -138,16 +141,24 @@ class Polar:
                 a, b = b, c
             if bracket is None and a['cm'] * b['cm'] <= 0.:bracket = (a, b)
         if bracket is None:
-            # The whole range: its ends, then an even scan; the sign change nearest to the guess.
-            at(lo);at(hi)
-            for attempt in range(2):
+            # The whole range: its ends and seven commands between. A moment that keeps one sign and rises or falls
+            # steadily across them has no zero; one that turns (a stalling tail) is scanned finely for a zero between
+            # its samples. Of several sign changes, the one nearest to the guess.
+            samples = [at(lo + span * i / 8.) for i in range(9)]
+
+            def changes():
                 points = sorted(memo.values(), key=lambda p: p['command'])
-                changes = [(p, n) for p, n in zip(points, points[1:]) if p['cm'] * n['cm'] <= 0.]
-                if changes:
-                    bracket = min(changes, key=lambda pair: abs(.5 * (pair[0]['command'] + pair[1]['command']) - start['command']))
-                    break
-                if attempt == 0:
+                return [(p, n) for p, n in zip(points, points[1:]) if p['cm'] * n['cm'] <= 0.]
+
+            crossings = changes()
+            if not crossings:
+                moments = [p['cm'] for p in samples]
+                steady = all(b >= a for a, b in zip(moments, moments[1:])) or all(b <= a for a, b in zip(moments, moments[1:]))
+                if not steady:
                     for i in range(1, 32):at(lo + span * i / 32.)
+                    crossings = changes()
+            if crossings:
+                bracket = min(crossings, key=lambda pair: abs(.5 * (pair[0]['command'] + pair[1]['command']) - start['command']))
         if bracket is None:
             answer = (min((at(lo), at(hi)), key=lambda p: abs(p['cm'])), False)
         else:
@@ -176,15 +187,15 @@ class Polar:
 
 
 def unavailable(solver, mach):
-    """Why no curve is drawn at this Mach number, or None. The EM chart's own limits (the game's quantities), judged at
-    the curve's airspeed; the whole curve goes, since the speed is the curve's own:
+    """Why no curve is drawn at this Mach number at any angle of attack, or None: the limits that read the Mach number
+    of the total airspeed, the same at every angle (the EM chart's rule, Leo's standing decision: MNE, automatic flap
+    retraction by Mach and the sweep schedule read total Mach; VNE and the flap IAS limits read forward IAS and are
+    judged on each state, `speed_limit`):
     - the set wing sweep is unavailable at that Mach number;
-    - the speed is above the wing's VNE (indicated airspeed) or its Mach limit (Leo, 2026-12-10: asked "are you
-      imposing VNE limits as well?" and picked applying both), as em_solver.certify judges them;
-    - the set flap extension cannot be held there (Leo, 2026-12-10: "for speeds where flaps cannot be extended the
-      curves should not be displayed"; flap_model.violations): the flaps retract automatically (by indicated airspeed
-      or Mach, the mechanism lock, the sweep dependency) or they break (above the damage speed of that extension)."""
-    from flap_model import violations
+    - the Mach number is above the wing's Mach limit (Leo, 2026-12-10: VNE and the Mach limit both apply);
+    - the set flap extension retracts at that Mach number or at that wing sweep (flap_model.violations with no
+      indicated airspeed: the Mach schedule, the mechanism's Mach lock, the sweep dependency)."""
+    from flap_model import secondary_allows, violations
     from wing_sweep import available as available_sweep
     if solver.has_sweep:
         low, high = available_sweep(solver.fm, solver.sweep_rows, mach)
@@ -192,12 +203,28 @@ def unavailable(solver, mach):
     altitude = float(solver.config['altitude_m'])
     air = cache([f32(float(mach) * float(speed_of_sound(altitude))), 0., 0.], altitude)
     strength = solver.model['geometry']['strength']
-    if air['ias_u'] > strength['ias']:return f"Above VNE ({float(strength['ias']) * 3.6:.0f} km/h IAS)"
     if air['mach'] > strength['mach']:return f"Above the Mach limit ({float(strength['mach']):g})"
+    sweep = solver.model['sweep'] if solver.has_sweep else None
+    percent = solver.config['flaps_percent']
+    if violations(solver.flap_profile, percent, 0., air['mach'], False, sweep):
+        held = secondary_allows(solver.flap_profile, f32(percent / 100.), sweep)
+        return 'Flaps retract at this Mach' if held else 'Flaps retract at this wing sweep'
+    return None
+
+
+def speed_limit(solver, state):
+    """Which indicated-airspeed limit this state is beyond, or None: 'VNE' (the wing's), 'flaps retract' (automatic
+    retraction or the mechanism lock) or 'flaps break' (the damage speed of the set extension). The game reads these
+    on the forward indicated airspeed (body-forward airspeed x sqrt(density ratio); em_speed_limits, traced in aces.exe
+    2026-10-19), which falls with the cosine of the angle of attack: a Mach number just past a limit in level flow is
+    inside it at high angle of attack, as on the EM chart, whose speed edge leans for the same reason."""
+    from flap_model import violations
+    air = state['air']
+    if air['ias_u'] > solver.model['geometry']['strength']['ias']:return 'VNE'
     reasons = violations(solver.flap_profile, solver.config['flaps_percent'], air['ias_u'], air['mach'], True,
                          solver.model['sweep'] if solver.has_sweep else None)
-    if 'flap automatic retraction' in reasons:return 'Flaps retract at this speed'
-    if 'flap IAS limit' in reasons:return 'Flaps break at this speed'
+    if 'flap automatic retraction' in reasons:return 'flaps retract'
+    if 'flap IAS limit' in reasons:return 'flaps break'
     return None
 
 
@@ -245,8 +272,14 @@ def row(polar, state):
 
 def curve(solver, mach, alpha_range, step=STEP_DEG):
     """One Mach number's polar: dict(mach, speed_kmh, segments: [{start, end, rows}], unavailable). A segment is an
-    unbroken run of trimmed states; start/end say what ends it: 'negative stall', 'positive stall', 'elevator limit'
-    or 'range'. rows hold COLUMNS, then the lift and the drag coefficient shares of PARTS."""
+    unbroken run of trimmed states; start/end say what ends it: 'negative stall', 'positive stall', 'elevator limit',
+    'VNE', 'flaps break', 'flaps retract', 'trim jump' or 'range'. rows hold COLUMNS, then the lift and the drag
+    coefficient shares of PARTS.
+
+    Every angle of the drawn grid (whole multiples of `step`) is judged, outward from the middle, each state seeding the
+    next one's trim. A segment is a run of neighbouring grid angles that all hold; an angle that does not hold always
+    ends one (nothing is drawn across it), at the exact angle found between the two. Two neighbours whose trims lie far
+    apart are on different trim solutions: the line is not drawn between them either."""
     polar = Polar(solver, mach)
     result = dict(mach=float(mach), speed_kmh=polar.speed * 3.6, segments=[], unavailable=unavailable(solver, mach))
     if result['unavailable']:return result, polar
@@ -257,35 +290,51 @@ def curve(solver, mach, alpha_range, step=STEP_DEG):
         state, trimmed = polar.trim(alpha, guess)
         if not manual and state['stall_margin'] < 0.:return state, 'positive stall'
         if not manual and state['negative_stall_margin'] < 0.:return state, 'negative stall'
+        limit = speed_limit(solver, state)
+        if limit:return state, limit
         return state, None if trimmed else 'elevator limit'
 
-    if manual:low, high = alpha_range
+    if manual:
+        low, high = alpha_range
+        middle = min(max(0, math.ceil(low / step - 1e-9)), math.floor(high / step + 1e-9))
     else:
-        # Past both critical angles of the wing polar at this Mach, however the trim shifts the wing angle.
+        # The default range ends at the first stalled state on each side; it starts between the wing polar's two
+        # critical angles at this Mach.
+        low, high = ALPHA_LIMITS
         wing = condition_properties(polar.model, polar.flow(0.)[1]['mach'], solver.flaps)[1]
         incidence = float(polar.model['geometry']['incidence'])
-        low = max(ALPHA_LIMITS[0], math.floor(float(wing['aoaCritL']) - incidence) - 4.)
-        high = min(ALPHA_LIMITS[1], math.ceil(float(wing['aoaCritH']) - incidence) + 4.)
-    count = max(1, int(math.ceil((high - low) / COARSE_DEG - 1e-9)))
-    first = [low + (high - low) * i / count for i in range(count + 1)]
-    # First pass upward from the angle nearest zero and downward from it, each state seeding the next one's trim. The
-    # default range ends at the first stalled state on each side, and runs on past the estimate until it finds one.
-    middle = min(range(len(first)), key=lambda i: abs(first[i]))
+        inside = float(wing['aoaCritL']) - incidence < 0. < float(wing['aoaCritH']) - incidence
+        middle = 0 if inside else round((.5 * (float(wing['aoaCritL']) + float(wing['aoaCritH'])) - incidence) / step)
     found = {}
-    for angles, step_out, stall, limit in ((first[middle:], COARSE_DEG, 'positive stall', ALPHA_LIMITS[1]),
-                                           (first[middle - 1::-1] if middle else [] if manual else [first[0] - COARSE_DEG],
-                                            -COARSE_DEG, 'negative stall', ALPHA_LIMITS[0])):
-        guess = found[first[middle]][0]['command'] if first[middle] in found else None
-        angles = list(angles)
-        while angles:
-            alpha = angles.pop(0)
+    for direction, stall in ((1, 'positive stall'), (-1, 'negative stall')):
+        k = middle if direction > 0 else middle - 1
+        guess = found[middle * step][0]['command'] if middle * step in found else None
+        while True:
+            alpha = k * step
+            if alpha > high + 1e-9 or alpha < low - 1e-9:
+                # A manual range's own end, where it is not a grid angle.
+                end = high if direction > 0 else low
+                if manual and found and min(abs(end - a) for a in found) > 1e-9:found[end] = judge(end, guess)
+                break
             found[alpha] = judge(alpha, guess)
             guess = found[alpha][0]['command']
-            if manual:continue
-            if found[alpha][1] == stall:break
-            if not angles and (limit - (alpha + step_out)) * step_out >= 0.:angles.append(alpha + step_out)
+            if not manual and found[alpha][1] == stall:break
+            k += direction
+
+    def margin(state):
+        """How far the trim's elevator command is from the nearer end of its range."""
+        lo, hi = map(float, polar.bounds(state['air']))
+        return min(state['command'] - lo, hi - state['command'])
+
+    # Between two neighbours that both hold, the trim can still run out for less than a step where the command passes
+    # close to the end of its range: the angle halfway is judged too, and is a gap in the curve if it does not hold.
     grid = sorted(found)
-    verdicts = {i: found[alpha] for i, alpha in enumerate(grid)}
+    for a, b in zip(grid, grid[1:]):
+        (before, why_a), (after, why_b) = found[a], found[b]
+        if why_a is None and why_b is None and min(margin(before), margin(after)) < NEAR_END:
+            verdict = judge(.5 * (a + b), before['command'])
+            if verdict[1] is not None:found[.5 * (a + b)] = verdict
+    grid = sorted(found)
 
     def edge(a, state, b, reason):
         """The last angle of the curve between a point of it (a, with its state) and a neighbour b that is not, and
@@ -298,29 +347,36 @@ def curve(solver, mach, alpha_range, step=STEP_DEG):
             else:b, reason = between, why
         return a, state, reason
 
-    runs, current = [], None
+    # Runs of neighbouring angles that hold, cut where the trim jumps to another solution.
+    runs = []
     for i, alpha in enumerate(grid):
-        if verdicts[i][1] is None:
-            if current is None:current = [i, i];runs.append(current)
-            current[1] = i
-        else:current = None
-    for first, last in runs:
-        if first > 0:start_alpha, start_state, start_reason = edge(grid[first], verdicts[first][0], grid[first - 1], verdicts[first - 1][1])
-        else:start_alpha, start_state, start_reason = grid[first], verdicts[first][0], 'range'
-        if last < len(grid) - 1:end_alpha, end_state, end_reason = edge(grid[last], verdicts[last][0], grid[last + 1], verdicts[last + 1][1])
-        else:end_alpha, end_state, end_reason = grid[last], verdicts[last][0], 'range'
-        # Drawn points: whole multiples of the step between the ends, and the ends themselves.
-        states = [start_state]
-        k = math.floor(start_alpha / step + 1e-9) + 1
-        while k * step < end_alpha - 1e-9:
-            state, why = judge(k * step, states[-1]['command'])
-            if why is None:states.append(state)
-            k += 1
-        if end_alpha > start_alpha:states.append(end_state)
-        result['segments'].append(dict(start=start_reason, end=end_reason, rows=[row(polar, state) for state in states]))
+        state, why = found[alpha]
+        if why is not None:continue
+        previous = grid[i - 1] if i else None
+        joined = (runs and runs[-1][-1] == i - 1 and abs(state['command'] - found[previous][0]['command']) <= TRIM_JUMP)
+        if joined:runs[-1].append(i)
+        else:runs.append([i])
+    for indices in runs:
+        first, last = indices[0], indices[-1]
+        states = [found[grid[i]][0] for i in indices]
+        # What lies before the first and after the last angle: nothing (the range ends), another solution of the trim
+        # (the neighbour holds too), or an angle that does not hold, with the exact end between the two.
+        ends = []
+        for index, neighbour in ((first, first - 1), (last, last + 1)):
+            if not 0 <= neighbour < len(grid):ends.append((None, 'range'));continue
+            if found[grid[neighbour]][1] is None:ends.append((None, 'trim jump'));continue
+            alpha, state, reason = edge(grid[index], found[grid[index]][0], grid[neighbour], found[grid[neighbour]][1])
+            ends.append((state if abs(alpha - grid[index]) > 1e-9 else None, reason))
+        if ends[0][0] is not None:states.insert(0, ends[0][0])
+        if ends[1][0] is not None:states.append(ends[1][0])
+        result['segments'].append(dict(start=ends[0][1], end=ends[1][1], rows=[row(polar, state) for state in states]))
     if not result['segments']:
-        reasons = {why for _, why in verdicts.values() if why}
-        result['unavailable'] = 'No trimmed state in this range' if 'elevator limit' in reasons else 'No state in this range'
+        reasons = {why for _, why in found.values() if why}
+        strength = solver.model['geometry']['strength']
+        result['unavailable'] = (f"Above VNE ({float(strength['ias']) * 3.6:.0f} km/h IAS)" if 'VNE' in reasons else
+                                 'Flaps break at this speed' if 'flaps break' in reasons else
+                                 'Flaps retract at this speed' if 'flaps retract' in reasons else
+                                 'No trimmed state in this range' if 'elevator limit' in reasons else 'No state in this range')
     return result, polar
 
 
@@ -342,6 +398,8 @@ def point(name, configuration, mach, alpha, command):
         if why:raise ValueError(why)
         polar = Polar(solver, mach)
         state, trimmed = polar.trim(alpha, command)
+        limit = speed_limit(solver, state)
+        if limit:raise ValueError({'VNE': 'Above VNE', 'flaps break': 'Flaps break at this speed', 'flaps retract': 'Flaps retract at this speed'}[limit])
         if not trimmed:raise ValueError('No trimmed state at this angle of attack')
         return dict(row=row(polar, state))
 

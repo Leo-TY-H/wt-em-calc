@@ -14,7 +14,8 @@
   // The coefficients' symbols, subscripted (Leo, 2026-12-10), in the page's HTML and in Plotly's text alike.
   const CL = 'C<sub>L</sub>', CD = 'C<sub>D</sub>';
   const EMPTY = '<div class="empty"><span class="empty-glyph">⌁</span><h2>Add an aircraft and press Calculate</h2></div>';
-  const ENDS = {'positive stall': 'Positive stall', 'negative stall': 'Negative stall', 'elevator limit': 'Elevator limit'};
+  const ENDS = {'positive stall': 'Positive stall', 'negative stall': 'Negative stall', 'elevator limit': 'Elevator limit', VNE: 'VNE', 'flaps break': 'Flaps break',
+    'flaps retract': 'Flaps retract', 'trim jump': 'Trim jumps'};
   const PART_NAMES = {wing: 'Wing', fuselage: 'Fuselage', horizontal_tail: 'Horizontal tail', vertical_tail: 'Vertical tail', gear: 'Landing gear',
     radiators: 'Radiators', stores: 'Stores', controls: 'Ailerons'};
 
@@ -63,13 +64,14 @@
       <div class="divider"></div>
       <div class="apply-settings"><button id="polar-apply-all" type="button">Apply these settings to all added aircraft</button><span id="polar-apply-status" class="hint" role="status" aria-live="polite"></span></div></div></dialog>`;
 
-  let entries = [], nextEntry = 1, results = new Map(), running = false, shown = null, editing = null, machs = [...MACH.start], notes = [], measure = null, drawn = [], refreshing = false;
+  let entries = [], nextEntry = 1, results = new Map(), running = false, shown = null, editing = null, machs = [...MACH.start], notes = [], measure = null, drawn = [], refreshing = false, drawnFor = '';
   const catalog = () => (typeof state !== 'undefined' && state.meta) ? state.meta.aircraft : null;
   const showError = text => { el('polar-error').textContent = text; el('polar-error').hidden = !text; };
   const aircraftOf = entry => metaOf(entry.version)?.aircraft?.[entry.aircraft_id] ?? catalog()?.[entry.aircraft_id];
   const versionSuffix = e => window.GameVersions?.enabled() && (e.version || shown?.entries.some(x => x.version)) ? ` · ${e.version || GameVersions.default}` : '';
   const checked = name => root.querySelector(`input[name=${name}]:checked`).value;
-  const machText = m => 'M ' + (Number.isInteger(m * 10) ? m.toFixed(1) : String(+m.toFixed(3)));
+  // The Mach number as it was typed, so two close ones stay apart in labels and details.
+  const machText = m => 'M ' + (Number.isInteger(m) ? m.toFixed(1) : String(m));
   // The request carries the entry's settings as the EM page sends an entry's (normalized for the aircraft and build).
   const settingsOf = entry => requestConditions(aircraftConditions(entry.aircraft_id, entry.c, entry.version));
   // One cached curve per entry settings, Mach number and angle range.
@@ -208,7 +210,7 @@
     // Each armament variant has its own pylons and presets (as the EM page).
     const entry = editingEntry(); if (!entry) return;
     entry.c = settingsFor(entry.aircraft_id, {...entry.c, ammunition_vehicle: el('polar-vehicle').value, loadout: '', stores_released: false}, entry.version);
-    showLoadoutSummary(entry); syncSettings();
+    showLoadoutSummary(entry); syncSettings(); updateForm();
   });
   async function showLoadoutSummary(entry) {
     const a = aircraftOf(entry), c = entry.c;
@@ -238,7 +240,7 @@
       const same = entry.aircraft_id === source.aircraft_id;
       entry.c = settingsFor(entry.aircraft_id, same ? source.c : {...source.c, loadout: '', stores_released: false, ammunition_vehicle: ''}, entry.version);
     }
-    el('polar-apply-status').textContent = `Applied to all ${entries.length} aircraft.`;
+    el('polar-apply-status').textContent = `Applied to all ${entries.length} aircraft.`; updateForm();
   });
   el('polar-dialog-close').addEventListener('click', () => el('polar-dialog').close());
   el('polar-dialog').addEventListener('click', event => { if (event.target === el('polar-dialog')) el('polar-dialog').close(); });
@@ -278,8 +280,12 @@
     el('polar-ready').textContent = invalid && entries.length ? `${invalid.getAttribute('aria-label')}: ${invalid.validationMessage}` : '';
     el('polar-ready').hidden = !el('polar-ready').textContent;
     el('polar-run').disabled = running || !catalog() || !entries.length || !!invalid;
+    // A change of an entry's settings takes its curves off the chart (and puts them back if it is undone).
+    if (shown && !running && freshness() !== drawnFor) { el('polar-inspector').hidden = true; render(); }
   }
-  root.querySelectorAll('input[name=polar-range]').forEach(input => input.addEventListener('change', updateForm));
+  // With a chart on the page a change of the range recalculates at once, as a change of the Mach list does.
+  root.querySelectorAll('input[name=polar-range]').forEach(input => input.addEventListener('change', () => { updateForm(); if (shown) calculate(); }));
+  for (const id of ['polar-alpha-min', 'polar-alpha-max']) el(id).addEventListener('change', () => { updateForm(); if (shown) calculate(); });
   // The axes are a matter of drawing: the same curves the other way round.
   root.querySelectorAll('input[name=polar-axes]').forEach(input => input.addEventListener('change', () => { el('polar-inspector').hidden = true; render(); }));
   el('polar-form').addEventListener('input', event => { if (event.target.type === 'number' && event.target.id.startsWith('polar-alpha')) updateForm(); });
@@ -289,6 +295,8 @@
     machs = [...MACH.start]; renderMachs(); el('polar-mach-status').textContent = '';
     root.querySelector('input[name=polar-range][value=stall]').checked = true; root.querySelector('input[name=polar-axes][value=polar]').checked = true;
     [el('polar-alpha-min').value, el('polar-alpha-max').value] = ALPHA.start;
+    // The chart goes too: what it showed was calculated for the settings just put back.
+    shown = null; el('polar-version-changes').hidden = true;
     el('polar-search').value = ''; renderEntries(); filter(); updateForm(); render();
   });
 
@@ -324,10 +332,14 @@
 
   // ---- Plot -------------------------------------------------------------------------------
   // The calculated entries still on the page, each with its curves and colour.
+  // An entry whose settings (or build) have changed since the calculation is left out until Calculate is pressed again:
+  // the curves on the chart always belong to the settings on the page.
+  const current = e => { const now = entries.find(x => x.id === e.id); return !!now && key(now, 0, null) === key(e, 0, null); };
+  const freshness = () => shown ? shown.entries.map(e => current(e) ? '1' : '0').join('') : '';
   function displayed() {
     if (!shown) return [];
     return shown.entries.map(e => {
-      const index = entries.findIndex(x => x.id === e.id);
+      const index = current(e) ? entries.findIndex(x => x.id === e.id) : -1;
       const curves = shown.machs.map(m => results.get(key(e, m, shown.range))).filter(Boolean);
       return index < 0 || !curves.length ? null : {entry: e, index, color: entryColors[index], info: curves[0].info, curves: curves.map(c => c.curve)};
     }).filter(Boolean).map((d, _, all) => ({...d, repeated: all.filter(o => o.entry.aircraft_id === d.entry.aircraft_id).length > 1}));
@@ -337,8 +349,9 @@
   const column = (d, name) => d.info.columns.indexOf(name);
   function render() {
     const list = displayed(), chart = el('polar-chart');
+    drawnFor = freshness();
     if (!list.length) {
-      if (chart.classList.contains('js-plotly-plot')) Plotly.purge(chart);
+      if (chart.classList.contains('js-plotly-plot')) { Plotly.purge(chart); chart.classList.remove('js-plotly-plot'); }
       chart.innerHTML = EMPTY; el('polar-inspector').hidden = true; return;
     }
     // Polar: CL up against CD across (the convention); or either coefficient against the angle of attack.
@@ -516,7 +529,7 @@
     el('polar-point-title').textContent = `${entryName(d)} · ${machText(curve.mach)} · α ${fmt(at('alpha_deg'), 2)}°`;
     el('polar-point').innerHTML = `<div class="point-grid">${section('POLAR', [
       ['Angle of attack', fmt(at('alpha_deg'), 2) + '°'], [CL, fmt(at('cl'), 4)], [CD, fmt(at('cd'), 5)], ['L/D', fmt(at('cl') / at('cd'), 2)],
-      ['Elevator', fmt(at('elevator_deg'), 2) + '°'], ['Mach', fmt(curve.mach, 2)], ['True airspeed', fmt(curve.speed_kmh, 0) + ' km/h'], ['Altitude', fmt(info.altitude_m, 0) + ' m'],
+      ['Elevator', fmt(at('elevator_deg'), 2) + '°'], ['Mach', machText(curve.mach).slice(2)], ['True airspeed', fmt(curve.speed_kmh, 0) + ' km/h'], ['Altitude', fmt(info.altitude_m, 0) + ' m'],
       ['Wing area', fmt(info.wing_area_m2, 2) + ' m²']])}${section('DRAG BY PART', shares(count, 5))}${section('LIFT BY PART', shares(0, 4))}</div>`;
   }
 
