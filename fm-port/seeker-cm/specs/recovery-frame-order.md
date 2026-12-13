@@ -144,7 +144,37 @@ pending words `FM+0x4204…+0x4270` with a shift. It is reached through a pointe
 it is found, the number of ticks a pressed bit stays visible, and therefore the exact
 spacing of repeated releases, is not established.
 
-## 7. Status
+## 7. Projectiles in the frame (LIVE-03, partly)
+
+The stage-0 systems are registered in `1402d9280`. Three matter here:
+
+- `main_update_tick_updater_es` (callback `1402d7300`, a jump to `140388f70` with the
+  event's `dt`): the world update. Its profile sections run in this order: `ai_update`,
+  `updateJetwash`, the unit-to-unit collision passes, `updateModels` (the unit workers
+  of section 2, hence the aircraft ticks and their weapon updates),
+  `updateMultipointVisibility`, **`projectilesMove`** (`1402fa580`: `moveBullets`,
+  `moveRockets`, `moveBombs`, `moveTorpedoes`, `movePayloads`, each an entity query),
+  `updatePlayers`, then the deferred queue flush.
+- `main_update_tick_updater_always_es` (callback `1402d4350`, a jump to `140388db0`):
+  **`projectilesInteract`** (`1402f9f20`: the interaction passes including
+  `processAllRocketInteractions 1402fa1c0`, payload and jettisoned stores).
+- `main_update_scene_tick_world_es` (`1402d6d50`): the interpolation tick.
+
+After stage 0 the frame calls `140f30f50`: `140388a70` starts the queued projectile
+trace jobs once per frame (pool `147b7a118`, the Rocket query pool of
+`current-cm-recovery.md`) and updates the world object, then the sensor event runs.
+
+So a countermeasure released in an aircraft tick of frame N is created during
+`updateModels`, appears at the next creation drain, is moved by `projectilesMove`
+(which queues its swept trace), has that trace run before the sensor pass of the same
+frame, and has the result consumed by `projectilesInteract`.
+
+**Open:** the position of `projectilesInteract` relative to the world update inside
+stage 0 (the two systems are ordered by the entity-system scheduler from their
+before/after lists, not by a direct call), i.e. whether a trace queued in frame N is
+consumed at the end of N or the start of N+1.
+
+## 8. Status
 
 - CM-05 (paired selection, admission): **RECOVERED** — parent gate in section 5,
   mount settings in `recovery-cm-loadout-selection.md`, selector in `current-cm-loadout.md`.
