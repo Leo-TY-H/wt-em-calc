@@ -58,10 +58,30 @@ the flag 1, step `1/48` and argument nine 0 when the game parameter
 gameparams) is set, the gun is a RocketGun, the packet bit `0x20` is clear and the
 entry's record in registry `147bac950` has a non-null `+0x160`.
 
-**Open (two inputs):** the value of the incoming flag for the per-tick gun loop of the
-controlled aircraft, and whether the countermeasure entries have the `+0x160` record,
-i.e. whether one release runs this tail once or twice. Until then the count is "two
-steps per execution of the tail", with the number of executions per release unsettled.
+**Both inputs settled: one execution per release, two steps.**
+
+- *The incoming flag is 1.* The tick loop calls the per-tick step with its fifth
+  argument 1 (`140dfc1ef: mov byte [rsp+0x20], 1` before `140e48740`); `140e48740`
+  passes it unchanged as the fifth argument of `140e42db0` (`140e48ade`), which passes
+  it as argument 11 of the gun virtual `+0x130` (`[rsp+0x290]` in `1413e6310`, register
+  `bpl`), and that is argument 10 of `1413e7ba0` (`1413e7320`).
+- *The tail runs once, not twice.* In `1413e6310`, after the bullet properties are
+  resolved in registry `147bac950` and the release is sent (`140fccd30`), the code tests
+  the same two conditions as the notification: properties `+0x160` non-null
+  (`1413e72fd`) and `syncGunRocketLaunch` (`1413e730e`). When both hold it **returns**
+  (`1413e7315 → 1413e7459`, the epilogue) without calling `1413e7ba0`; the notification
+  `141439410` then calls it once, with the flag 1, step `1/48`, argument nine 0 and a
+  zero seed word. Otherwise the weapon update calls it directly with the incoming flag.
+  The two paths are exclusive.
+- Properties `+0x160` is a pointer to a polymorphic sub-object of the bullet properties
+  (`1413dfb40` calls its virtual `+0x38` for type flags). I read it as the object of the
+  bullet's `rocket` block, which every flare and chaff bullet in the 44 retained countermeasure files authors (61 blocks); its store was not traced. The count does not
+  depend on it: with it null the direct path runs once with the same flag.
+
+So a flare or chaff released by the player's own aircraft advances the shared stream by
+**two steps**, in the notification's call of the gun update, after the launch-record
+draw and the Rocket resets of that shot. On the direct path only, the flag is cleared
+when owner `+0x58 & 5` equals 1 and the gun timers exceed the time.
 
 ## 3. End of life — `1402fde40` → `1402fbd90` → `140beb830`
 
@@ -120,7 +140,8 @@ tick after T, because the refresh of a tick precedes its weapon controller.
 ## 6. Status
 
 - CM-14: **RECOVERED** (section 5 with the getters of `current-cm-loadout.md`).
-- CM-13: **PARTIAL, narrowed to section 2's two inputs.** Creation, flight, expiry
-  and ground contact are settled; the census bounds every other source.
+- CM-13: **RECOVERED.** Creation, flight, expiry, ground contact and the per-shot
+  tail (section 2: one execution, two steps) are settled; the census bounds every
+  other source.
 
 Not claimed: any port or numerical test.
