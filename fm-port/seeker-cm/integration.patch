@@ -1,0 +1,8 @@
+diff --git a/scripts/fm_live/fm_page.cpp b/scripts/fm_live/fm_page.cpp
+--- a/scripts/fm_live/fm_page.cpp
++++ b/scripts/fm_live/fm_page.cpp
+@@ -8,3 +8,4 @@
+ //   fm_look(h, out): the game's free-look angles of the current tick (see below).
+ #include "rt.h"
++#include "../../fm-port/seeker-cm/fm_sensor_export.h"
+ #include "rt_internal.h"

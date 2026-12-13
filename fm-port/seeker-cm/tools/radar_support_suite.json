@@ -1,0 +1,47 @@
+{
+  "status": "original_input_recovery_completed_port_tests_pending",
+  "owner": "radar integration",
+  "arguments": ["MAIN_REFERENCE_REPOSITORY", "CURRENT_ACES_EXE"],
+  "working_directory": "owned seeker-cm worktree",
+  "output_directory": "outputs/seeker-cm",
+  "budget_plan": "outputs/seeker-cm/connected-mechanisms-plan.json",
+  "retained_ceiling_bytes": 150000000,
+  "estimated_new_retained_bytes": 14000000,
+  "rules": [
+    "Run only in the root-coordinated final batch after the temporary Ghidra ceiling is restored.",
+    "Use the main repository Python with -B. No independent timing job runs in this suite.",
+    "A failed or incomplete comparison is not acceptance; classify and fix its cause without widening tolerances or dropping cases.",
+    "The sampled kernel additionally requires a single coordinated integrated browser timing check."
+  ],
+  "ordered_commands": [
+    {"script": "radar_properties_mounted.py", "requires": ["ir-world-aircraft-inputs.json.gz", "96 installed effective vehicle documents"], "result": "radar-mounted-countermeasures.json", "estimated_summary_bytes": 40000, "accept": "complete_empty; any authored counterMeasure invalidates empty-registry binding"},
+    {"script": "radar_properties_profiles.py", "requires": ["installed-assets.json", "optical-properties.json"], "result": "radar-properties.json", "expected_packet_bytes": 369456, "completed": true, "observed_profiles": 179, "observed_variants": 358, "accept": "complete; all installed root radar definitions loaded"},
+    {"script": "radar_manager_properties.py", "arguments": ["--references", "MAIN_REFERENCE_REPOSITORY", "--binary", "CURRENT_ACES_EXE", "--pilot"], "requires": ["radar-properties.bin", "radar-properties.json", "current installed assets"], "result": "radar-flight-properties-pilot.json", "accept": "original_loader_output_with_identity_relocations; both pilot dispatches, finite full-batch size projection"},
+    {"script": "radar_manager_properties.py", "arguments": ["--references", "MAIN_REFERENCE_REPOSITORY", "--binary", "CURRENT_ACES_EXE"], "requires": ["accepted radar parent pilot"], "result": "radar-flight-properties.json", "packet_ceiling_bytes": 12000000, "completed": true, "observed_profiles": 179, "observed_variants": 358, "observed_packet_bytes": 505804, "accept": "all current0x710 parent packets and tables; inline seeker equality; named identities explicitly relocated"},
+    {"script": "radar_properties_sensors.py", "arguments": ["--references", "MAIN_REFERENCE_REPOSITORY", "--game", "CURRENT_GAME_DIRECTORY"], "requires": ["installed index", "96 aircraft source documents", "accepted representative pilot"], "result": "radar-sensor-resources.json", "completed": true, "observed_resources": 107, "observed_compressed_bytes": 513123, "accept": "all exactly referenced sensor resources retained with source hashes"},
+    {"script": "radar_properties_common.py", "requires": ["installed-assets.json"], "result": "radar-common-globals.json", "expected_packet_bytes": 1424, "accept": "original_loader_output; five retained original ground curves per dispatch"},
+    {"script": "radar_observation_lift.py", "requires": ["current executable"], "result": "radar-ground-lowering.json", "source_ceiling_bytes": 1000000, "accept": "generation complete; every opcode/call explicit; no numerical acceptance yet"},
+    {"script": "flat_world_lift.py", "requires": ["current executable"], "result": "flat-world-lowering.json", "source_ceiling_bytes": 1000000, "accept": "all seven exact terrain functions generated; no analytic replacement"},
+    {"script": "flat_world_validate.py", "requires": ["flat-world-lowered.cpp", "flat-world-lowering.json"], "result": "flat-world-validation.json", "expected_cases": 384, "expected_corpus_bytes": 58368, "accept": "pass; exact outputs and instruction counts; ray/height child coverage"},
+    {"script": "radar_support_trig_validate.py", "requires": ["current executable"], "result": "radar-trig-validation.json", "corpus_ceiling_bytes": 100000, "accept": "pass"},
+    {"script": "radar_tracking_validate.py", "requires": ["current executable"], "result": "radar-tracking-validation.json", "expected_cases": 640, "expected_corpus_bytes": 320000, "accept": "pass"},
+    {"script": "radar_observation_gates_validate.py", "requires": ["current executable"], "result": "radar-gates-validation.json", "expected_cases": 768, "expected_corpus_bytes": 211968, "accept": "pass"},
+    {"script": "radar_observation_source_validate.py", "requires": ["current executable"], "result": "radar-source-validation.json", "expected_cases": 256, "expected_corpus_bytes": 296960, "accept": "pass; source-call/request digest equal"},
+    {"script": "radar_observation_aggregate_validate.py", "requires": ["current executable"], "result": "radar-aggregate-validation.json", "expected_cases": 288, "expected_corpus_bytes": 761472, "accept": "pass"},
+    {"script": "radar_world_sort_validate.py", "requires": ["current executable"], "result": "radar-sort-validation.json", "expected_cases": 128, "expected_corpus_bytes": 788480, "accept": "pass; equal-score order equal"},
+    {"script": "radar_world_cache_validate.py", "requires": ["current executable"], "result": "radar-cache-validation.json", "expected_cases": 384, "expected_corpus_bytes": 353280, "accept": "pass"},
+    {"script": "radar_support_emitter_validate.py", "requires": ["current executable"], "result": "radar-emitter-validation.json", "expected_cases": 512, "expected_corpus_bytes": 632832, "accept": "pass"},
+    {"script": "radar_support_sensor_validate.py", "requires": ["current executable", "sensor resource domain proof"], "result": "radar-sensor-validation.json", "expected_cases": 512, "expected_corpus_bytes": 108544, "accept": "pass; original full sensor zero-emission branches and maximum leaves; no forced-disabled state"},
+    {"script": "radar_observation_ground_validate.py", "requires": ["current executable"], "result": "radar-ground-setup-validation.json", "expected_cases": 256, "expected_corpus_bytes": 188416, "accept": "pass; separate analytical setup only"},
+    {"script": "radar_manager_validate.py", "requires": ["radar-properties.bin", "radar-properties.json"], "result": "radar-manager-validation.json", "expected_cases": 128, "expected_corpus_bytes": 240640, "accept": "pass; mode state/call digest equal"},
+    {"script": "radar_manager_parent_validate.py", "requires": ["radar-flight-properties.bin", "radar-flight-properties.json"], "result": "radar-parent-validation.json", "expected_cases": 256, "expected_corpus_bytes": 744448, "accept": "pass; full raw parent state and exact control/provider/INS call digest"},
+    {"script": "radar_manager_factory_validate.py", "requires": ["radar-flight-properties.bin", "radar-flight-properties.json"], "result": "radar-factory-validation.json", "expected_cases": 256, "expected_corpus_bytes": 945152, "accept": "pass; complete allocation footprint, selective inheritance, activation and launch RNG/controller/channel reset"},
+    {"script": "radar_observation_sampled_validate.py", "requires": ["radar-properties.bin", "radar-common-globals.bin", "radar-ground-lowered.cpp", "associated manifests"], "result": "radar-sampled-validation.json", "expected_cases": 96, "expected_corpus_bytes": 164352, "accept": "pass; original point child exercised; no analytical substitution"}
+  ],
+  "remaining_final_checks": [
+    "Compare connected world search and concrete aircraft/CM adapters against current original consumers; component acceptance does not alone certify engagement integration.",
+    "Run the single integrated browser smoke/replay/timing batch after root engine patch and asset/CM inputs are bound.",
+    "Record all missing actual terrain/ray/launcher-sensor providers explicitly; never return ideal clear/zero outcomes for an unbound producer.",
+    "Root updates REPORT.md, coverage and handoff with measured retained bytes and exact final results."
+  ]
+}

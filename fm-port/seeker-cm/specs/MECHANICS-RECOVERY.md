@@ -1,0 +1,121 @@
+# Mechanics-recovery milestone
+
+Status: **STOPPED — INCOMPLETE**, at the user's subsequent instruction:
+"collect findings and stop". This explicitly ends investigation before the
+previous completion condition is satisfied. Unresolved work remains PARTIAL;
+no item is promoted to RECOVERED or called BLOCKED merely because work stopped.
+Implementation, validation and live integration remain separate milestones.
+
+## Classification and stopping rule
+
+- **RECOVERED**: all behavior required by the row is supported by direct current
+  executable/datamine evidence, with its algorithm, inputs and conditions
+  documented.
+- **PARTIAL**: required behavior is unresolved and the available evidence can
+  still be investigated. Unimplemented code alone does not make recovery partial.
+- **BLOCKED**: specific necessary evidence is unavailable. The reason and what
+  would supply that evidence must be documented. Lack of time, unfinished
+  analysis or unrun tests is not a blocker.
+- **NOT APPLICABLE**: a documented scope or native/data gate excludes the
+  behavior from the supported simulator scenario.
+
+Stop only when every row has a final classification and none is PARTIAL.
+Any BLOCKED row makes the recovery milestone **incomplete**. At that point,
+consolidate REPORT.md, coverage, the source patch and continuation prompt, then
+return control immediately. Do not start the next milestone automatically.
+
+## Scope and authority
+
+The required fleet is the existing live catalogue: **96 aircraft and 123
+missiles** (66 current family-4 optical/IR, 57 current family-1 radar). The data
+inventory also retains non-live definitions; their presence is not a support
+claim. Countermeasure coverage is at all **24 projectile options**, with
+selected presets distinguished from 666 alternative authored mount entries.
+
+The user-defined world is infinite flat ground at sea level, Y=0, and otherwise
+empty space. Native queries still distinguish terrain, water, level objects,
+aircraft, projectiles and timed visibility blockers. This scope does not justify
+invented clear/zero answers for applicable mechanisms.
+
+Current authority: executable 2.61.0.69,
+SHA256 `fe6c093ce4133d98aaf93c89ce9f0643d3b57f862ecbe26bc5cb834725f821d6`,
+and installed datamine resources 2.61.0.71. Raw bytes, decoded instructions and
+original-loader output are authoritative; decompiler expressions do not override
+instruction ordering. Engagement captures are expressly excluded by the user.
+
+## Comprehensive checklist
+
+The entries below record the documented state at the user-directed stop.
+Evidence paths are relative to this specification directory unless stated.
+
+| ID | Original requested mechanism | Status | Evidence / remaining recovery question |
+| --- | --- | --- | --- |
+| SIG-01 | Engine state, throttle, synchronized/observer-dependent RPM and afterburner selection | RECOVERED | `current-aircraft-signatures.md`; 140e5c900 and engine-observation evidence |
+| SIG-02 | Engine/turbine IR power and thrust, including lookup tables | RECOVERED | `current-aircraft-signatures.md`; 143165180,144c58a60,144c58560 |
+| SIG-03 | Afterburner signature and engine/nozzle locations | RECOVERED | Same; 14411c5e0 engine/afterburner passes and native nozzle averaging |
+| SIG-04 | Airframe thermal signature, altitude/Mach/background coefficients | RECOVERED | `current-aircraft-source-recovery.md`; original thermal curve builder and initialized globals, with actual atmosphere/Mach/altitude as native state inputs |
+| SIG-05 | Aircraft IR aspect and loaded aircraft coefficients | RECOVERED | Same; 96 original-loader coefficient packets, ordered positive modification multiplier and current aspect consumer |
+| SIG-06 | Range, finite size, angular response and candidate/source transformation | RECOVERED | `current-optical-mechanics.md`, finite-response/candidate evidence |
+| SIG-07 | Sun signature, admission, occlusion and aggregation order | RECOVERED | `current-optical-sun.md`, `current-optical-modes.md`; native Sun-after-candidates order |
+| SIG-08 | Ground/background and visibility queries in the flat/void scene | RECOVERED | `current-flat-world-recovery.md`, `current-radar-smoke.md`; native query/write order, flat terrain kernels, and current impact-smoke mask exclusion |
+| SIG-09 | Aircraft radar cross-section by aspect and maximum-signature query | RECOVERED | Same; initialized RCS scale/exponent, aircraft/weapon aspect, full unit wrapper and distinct maximum-query order |
+| SIG-10 | Unit-level weapons, fire and sensor/attachment signature composition | RECOVERED | `current-aircraft-source-recovery.md`, `current-radar-connected.md`; exact parent/weapon/fire/fuel-dump composition, current sensor class/mask gates and loaded coefficients; selected inventory is CM-01 |
+| SIG-11 | Signatures/bounds/aim nodes for every supported aircraft | RECOVERED | `current-ir-aircraft-sources.md`;96/80 collision resources,141 aim entries, exact resource-default matrix ownership and source inputs |
+| SIG-12 | Signature sampling time, pose histories and native order of source requests | RECOVERED | Same; native history publication and source sampling; enclosing ECS/world schedule is separately LIVE-03 |
+| IR-01 | Current IR seeker keys, defaults and complete parent properties | RECOVERED | `current-ir-launch-admission.md`; 169 full parents/338 variants, current66 IDs resolved |
+| IR-02 | FOV, angular sensitivity, finite-target/subpart admission | RECOVERED | Current optical candidate/band/frame specifications and native functions |
+| IR-03 | Gimbal limits, slew/rate limits and measurement filter | RECOVERED | `current-optical-modes.md`; shared filter/designation/reseed evidence |
+| IR-04 | Acquisition, lock, warmup and work/search timers | RECOVERED | `current-ir-manager.md`, `current-ir-launch-admission.md`; native prelaunch commands/update |
+| IR-05 | Caged/uncaged state, enable/disable and launcher commands | RECOVERED | Same; 14402add0,14402b030,14402b450 |
+| IR-06 | Launch permission, lock-before/after-launch and activation/reset | RECOVERED | `current-ir-recovery-audit.md`; native phase/envelope/factory/reset and selected weapon release gates |
+| IR-07 | Every IRCCM form reached by the supported missile set | RECOVERED | Same; complete66-missile feature census, loaded rejection/gate masks and exclusions |
+| IR-08 | Lock loss, coast/prolongation, reset and reacquisition | RECOVERED | Current optical filter/mode/parent specifications |
+| IR-09 | Aircraft/decoy competition, grouping, weights, source order and ties | RECOVERED | Same; source/grid/band order, distinct band/subpart tie rules, weighted centroid and deferred Sun |
+| RAD-01 | Current radar seeker keys, defaults and complete parent properties | RECOVERED | `current-radar-connected.md`; 179 full parents/358 variants; all live57 family1 |
+| RAD-02 | SARH transmitter/receiver geometry and actual illumination provider | PARTIAL | Current provider/emitter chain recovered in parts; active-device correction and record production audit |
+| RAD-03 | ARH activation and pitbull transitions | RECOVERED | `current-radar-connected.md`; 145524c20 phase gates, no invented pitbull range |
+| RAD-04 | Inertial midcourse, noise and prediction | RECOVERED | Current IR/radar inertial specifications; 14550ab90,14550b4f0,143580e30 |
+| RAD-05 | Datalink channels, freshness, selection, reconnect and handoff | PARTIAL | Shared numeric helpers recovered; exact launcher record/device production remains in audit |
+| RAD-06 | Beam/FOV/gimbal limits, scan, sidelobes and bistatic geometry | RECOVERED | Current radar frame/property/search specifications |
+| RAD-07 | Doppler gates and notch behavior | RECOVERED | Current return/gate/tracking algorithms; exact gate intersection and native order |
+| RAD-08 | Clutter, sampled ground return and suppression | RECOVERED | `current-radar-sampled-ground.md`; original sampled kernel and initialized reflectivity data |
+| RAD-09 | Multipath and surface/water handling | RECOVERED | `current-radar-frame.md`, `current-flat-world-recovery.md`, `current-radar-smoke.md`; surface/water/multipath and exact applicable family masks |
+| RAD-10 | Target/chaff association, competition, ordering and ray/cache ownership | RECOVERED | `current-radar-connected.md`; native collector1 initialization, first16 report retention, sorting and mandatory NULL-cache direct ray |
+| RAD-11 | Lock loss, coast and reacquisition | RECOVERED | Current radar mode/tracking/full-parent evidence |
+| RAD-12 | Source/name identities and label/metadata propagation | PARTIAL | Native numerical identity propagation recovered; warning/name-registry consumers still under review |
+| CM-01 | Fully upgraded effective loadout, presets, modifications and available flare/chaff options | PARTIAL | `current-countermeasure-loading.md`; authored alternatives are not simultaneous inventory |
+| CM-02 | Counts, cartridge/group normalization, synchronized count and consumption | PARTIAL | Local synchronous active-owner decrement is recovered; selected ammunition/default-row/remainder-group composition remains under CM loadout audit |
+| CM-03 | Combined/separate flare/chaff actions and the game's key mappings | RECOVERED | `current-controls-recovery.md`; native action IDs/held dispatch, exact current mouse-aim preset chain and inheritance source |
+| CM-04 | Release programs, periodic/burst timers, state changes and held-input semantics | PARTIAL | Program/trigger kernels recovered; caller and automatic-input chronology audit |
+| CM-05 | Paired dispenser selection, budgets, queues and native launch admission | PARTIAL | Actual inlined category14 selector recovered; complete selected settings and parent gates audit |
+| CM-06 | Ejection position/direction, attachment matrices and dispersion | RECOVERED | Current emitter/attachment/release specifications, exact tables and current model data |
+| CM-07 | Countermeasure motors, drag, motion, interpolation and inherited velocity | RECOVERED | `current-cm-integration.md`, `current-cm-property-packets.md`, `current-flat-world-recovery.md`; native motor/drag/catchup/history/interpolation and no-water inputs; impact is CM-11 |
+| CM-08 | Flare burn/emission and lifetime behavior | RECOVERED | Same and `current-rocket-signature.md`; all24 native-loaded emission/motor packets, exact burn envelope and ordinary time/range expiry; impact is CM-11 |
+| CM-09 | Chaff bloom, radar signature and lifetime behavior | RECOVERED | Same; exact cloud-radius/bloom, initialized radar signature/cache and ordinary lifetime; impact is CM-11 |
+| CM-10 | Fresh factory, property binding, launch record, event publication and owner effects | RECOVERED | `current-cm-recovery.md` and shared phase audit; factory, record/body setup, owner notification, synchronous release event and deferred registration prefix |
+| CM-11 | Ground collision, impact, expiry, source retirement and spatial-grid lifecycle | RECOVERED | `current-cm-collision.md`; actual Rocket query/result chain, current nonterminal terrain contact, owner/projectile exclusions, exact depth/expiry/retirement and grid lifecycle |
+| CM-12 | RNG arithmetic, tables and distributions | RECOVERED | Current weapon/seeker random specifications and original-instruction evidence |
+| CM-13 | Seed initialization, ownership and complete reached draw order | PARTIAL | Shared/local/fixed seeds recovered; reached presentation/event child seed effects in audit |
+| CM-14 | Ammunition/dispenser mass and drag effects on the flown aircraft | PARTIAL | Native getters and1431a06f0â†’1431f3c70 recovered; phase/order documentation under review |
+| LCH-01 | Shooting-aircraft release/envelope and gear/bay/flight constraints | RECOVERED | `current-ir-recovery-audit.md`; shared selected-weapon, gear/bay/count/flight gates; radar provider obligations remain LCH-02 |
+| LCH-02 | What the scripted/AI launcher must maintain for SARH | PARTIAL | Actual provider, illumination, sensor modifier and source-channel constraints under review |
+| WARN-01 | RWR detection, threat/lock/launch state and displayed warnings | PARTIAL | Current30 RWR resources retained; consumer/state chronology recovery active |
+| WARN-02 | MAW detection, timing, warning state and aircraft availability | PARTIAL | Current7 MLWS resources/loader found; actual detector and warning consumers active |
+| WARN-03 | MAW/RWR-linked automatic countermeasure commands | PARTIAL | 140d6c080 consumer located; exact scheduler/program and command ordering active |
+| LIVE-01 | Countermeasure control sampling and native per-tick command order | PARTIAL | Current staging copy/getters and D2/weapon phases recovered in parts |
+| LIVE-02 | 3D decoy pose/lifetime/interpolation data and sound/render side effects that affect mechanics | PARTIAL | Visual pose algorithms recovered; applicable outer-wrapper/side-effect audit remains |
+| LIVE-03 | Complete replay-relevant state, IDs, RNG, queues and asynchronous completion order | PARTIAL | Component state layouts recovered; complete scheduler/publication/collision order still active |
+| LIVE-04 | Native tick cadence, operation order and floating-point context | RECOVERED | `current-ir-fp-context.md`; startup/worker MXCSR, Rocket/collision worker linkage and inline fallback context; draft ports remain unvalidated |
+| SCOPE-01 | Propeller signature contributions on the supported jet fleet | NOT APPLICABLE | All96 retained FM inputs have zero propeller count; no claim for other aircraft |
+| SCOPE-02 | Terrain relief, buildings, trees, water and other scenery | NOT APPLICABLE | Explicit flat-ground/void scope; native absence paths documented, terrain remains applicable |
+| SCOPE-03 | Mounted active ECM/IRCM resources on the current supported fleet | NOT APPLICABLE | Exact `counterMeasure` loader1430f7bf0; zero matching children in96 effective vehicle documents; lowercase automatic-CM blocks are distinct |
+| SCOPE-04 | Non-live missile families/definitions in the wider installed inventory | NOT APPLICABLE | Scope is the existing123 live-catalogue missiles; broader inventory remains retained, not claimed supported |
+
+## Milestone separation
+
+Recovery classifications do not promote the new C++ code to validated status.
+Implementation includes substantial unvalidated drafts and proposed patches.
+Numerical validation, whole-engagement acceptance and the browser 20.8ms budget
+remain future work. UI development, deployment, main/server changes and live
+worktree edits are not authorized by this milestone. No numerical test batch or
+performance job is to be started merely to finish this recovery handoff.

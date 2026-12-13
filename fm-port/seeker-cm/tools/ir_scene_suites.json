@@ -1,0 +1,28 @@
+{
+  "owner": "IR scene, manager and aircraft source integration",
+  "status": "prepared; root coordinates execution",
+  "arguments": ["reference_repository", "current_executable"],
+  "required_plan": "outputs/seeker-cm/connected-mechanisms-plan.json",
+  "numerical_suites": [
+    {"script": "ir_world_shell_validate.py", "cases": 384},
+    {"script": "ir_world_inertial_validate.py", "cases": 256, "additional_noise_tables": 3},
+    {"script": "ir_world_grid_validate.py", "cases": 384},
+    {"script": "ir_scene_validate.py", "cases": 384},
+    {"script": "ir_manager_validate.py", "cases": 384},
+    {"script": "ir_world_designation_validate.py", "cases": 384},
+    {"script": "ir_manager_prelaunch_validate.py", "cases": 256},
+    {"script": "ir_manager_launch_validate.py", "cases": 384},
+    {"script": "ir_world_aircraft_geometry_validate.py", "cases": 397},
+    {"script": "ir_world_aircraft_pose_validate.py", "cases": 384},
+    {"script": "ir_world_aircraft_history_validate.py", "cases": 486},
+    {"script": "ir_manager_factory_validate.py", "cases": 256},
+    {"script": "ir_manager_admission_validate.py", "cases": 594},
+    {"script": "ir_manager_release_validate.py", "cases": 512}
+  ],
+  "input_collection": {
+    "script": "ir_world_aircraft_inputs.py",
+    "status": "completed with root authorization, pilot then96 aircraft/80 models",
+    "evidence": "outputs/seeker-cm/ir-world-aircraft-inputs.json.gz",
+    "sha256": "9da8d1c4c1b2e968270e061d87bcf51c49ace7aed20cf0d6b30db1d0d6f9dadb"
+  }
+}
