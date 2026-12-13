@@ -14,7 +14,7 @@ sensor's property interface (instance `+0x38`), which is the property object plu
 | `+0xc` | `range`, with `rcs` or `emission` | radar type: `rcs / range⁴`; others: `emission / range²`, `emission` default 24034.5 (bits `46bbc501`) |
 | `+0x10` | `band0`…`band31` | bit mask of the true bands; radar type takes the global `14805f15c` |
 | `+0x4bc` | `rangeMax` | default `2 × range` |
-| `+0x18`, records at `+0x1c` | `receivers` | per receiver: orientation quaternion, azimuth and elevation limits (`+0x30`, `+0x34`), `indicate` flag `+0x38`, value `+0x2c` |
+| `+0x18`, records at `+0x1c` | `receivers` | per receiver: orientation quaternion, half azimuth width in radians `+0x2c`, tangents of half the azimuth and elevation widths (`+0x30`, `+0x34`), `angleFinder` flag `+0x38`, `indicate` flag `+0x39` (default true) |
 | `+0x420` | `matchSector` | cosine used to merge a detection into an existing record |
 | `+0x42c`, `+0x430`, `+0x434` | `targetRangeFinder`, `targetRange` | flag, near range, `1 / (far − near)` |
 | `+0x43c` | none | record timeout; the factory `144055a60` zero-fills the object and no loader store exists, so it is **0** |
@@ -57,11 +57,12 @@ sensor's property interface (instance `+0x38`), which is the property object plu
      otherwise a new record, the oldest being dropped when 16 exist;
    - record (68 bytes): identity, receiver bit mask (one bit per receiver that sees
      it), creation time (new records only), last time = `now`, body direction,
-     display direction (world direction for an indicating receiver, else the receiver
+     display direction (world direction for an angle-finding receiver, else the receiver
      boresight in the world), range fraction (1, or `clamp((d − near) × scale, 0, 1)`
-     with the range finder), flags word `0x101`, −1, a "same side" byte (candidate
-     virtual `+0x20` against owner virtual `+0x30`, or true under global `147b2626c`),
-     the receiver value `+0x2c`, 0, and the threat flags.
+     with the range finder), flags word `0x101`, −1, a hostile byte (candidate
+     virtual `+0x20` equal to owner virtual `+0x30`, or true under global `147b2626c`;
+     the display treats it as "enemy"), the receiver's half width `+0x2c` for a receiver
+     that is not an angle finder and 0 for an angle finder, 0, and the threat flags.
 6. Records older than the timeout are removed. With the timeout 0, every record not
    refreshed in this scan is removed at once: the receiver has no memory between scans.
 7. `sensor+0x488` = the newest record time, or the sentinel `cefffeab` when none.
@@ -111,7 +112,8 @@ Session switches: `Rwr.searchBandMask`, `trackBandMask`, `weaponRcBandMask`,
 `maxTargetAgeToTickMult` `147b29480` (2.0), `sensorsDetectDeadUnits` `147b26254`; player
 options `rwrSensitivity` `147b29488`, `rwrFriendlyTargetsIndication` `147b2948c`; and
 three bytes `147b29484…86` (use the receiver's own band mask, hide unrecognised
-emitters, apply friend-or-foe) whose producers were not located.
+emitters, apply friend-or-foe), which are never written and keep their file values
+1, 1 and 0 (`recovery-warning-display.md` §6).
 
 Update, per call (owner alive, sensor enabled):
 
@@ -167,10 +169,11 @@ Update, per call (owner alive, sensor enabled):
 - WARN-03: **RECOVERED** as a mechanism: scheduler and programs in the earlier
   specifications, their order here. It inherits the open point of
   `recovery-frame-order.md` §6 for the exact spacing of repeated releases.
-- WARN-01: **PARTIAL, narrowed.** The receiver's detection, levels, recognition,
-  record keeping, limits and program selection are section 4. Open: the display bridge
-  (`1418b7270`, `1418b8590` and the two unit sensor lists `+0x1190` / `+0x11a0`), the
-  producers of the three switch bytes, and the emitter-side signal method for each
-  emitter kind (launcher radar, missile seeker) as an input of query A and B.
+- WARN-01: **RECOVERED for the third-person display.** The receiver's detection,
+  levels, recognition, record keeping, limits and program selection are section 4; the
+  publication to the display, the drawing rules, the switch bytes and the signal
+  classes are `recovery-warning-display.md`. Left open there: the producer of the
+  per-row dimming bytes, warning sounds, and the launcher radar's own emission, which
+  belongs to RAD-02.
 
 Not claimed: any port or numerical test.
