@@ -339,14 +339,19 @@ its own line-of-sight cache (`radar+0x85f8`): with one candidate the terrain ray
 result is reused for `radarLosCheckTimeOut` (1 s, `14805fdb4`; fields `+0x85d8`,
 `+0x85e0`, `+0x85e8`).
 
-Kernel false -> targetNotDetected (8). Kernel true -> brightness test with
-`N = I + S_min` (`S_min` = `trans+0x88`), `D0` = `signal+4`, `D1` = `signal+0xc`:
+Kernel false -> targetNotDetected (8). Kernel true -> brightness test. With
+`N = I + S_min` (`S_min` = `trans+0x88`) and the signal's three `dynamicRange`
+constants (`signal+4` an upper clamp, `signal+8`, `signal+0xc`, all derived from
+`dynamicRange` [D0, D1] in `1436977b0`):
 
-    b = (ln(min(S / N * rangeMult^4 + 1, D0)) + 1) * D1
-    detected only if b > 1.5 * D1 * (ln(...clutter term...) + 1)
+    x = min(S / N * rangeMult^4 + 1, signal[+4])
+    b = (f(x) + 1) * signal[+0xc]
+    detected only if b > 1.5 * signal[+0xc] * (f(clutter term) + 1)
 
-(1.5 = `146c7b50c`; the clutter argument was not traced here; the earlier document
-gives `C/N + 1`.) Failure -> targetNotDetected.
+`f` is the two-argument power routine `146c6e9a0`; its second argument and the clutter
+argument were not traced here (the earlier document, on build 2.59.0.86, gives a
+log-compressed `S/N + 1` against `C/N + 1`). 1.5 = `146c7b50c`. Failure ->
+targetNotDetected.
 
 ### 6.4 The detection record
 
@@ -408,19 +413,26 @@ line). The new record is initialised (`1436bea40`), gets the next tag
 ### 7.3 updateActiveTargetOfInterest (0x15) -> `1436bfd10` -> `1436beb60`
 
 Parameters: three filter blocks, `dirFilter` (`+4`), `distFilter` (`+0x2c`),
-`dopplerSpeedFilter` (`+0x54`), 10 floats each (`143695cb0`): `alpha`, `betta`, a gain
-time scale, `accelLimTimeOut`, `accelLim` pair, `rateLimTimeOut`, `rateLim` pair,
-1 / `inertialTimeMax`.
+`dopplerSpeedFilter` (`+0x54`), 10 floats each (loader `143695cb0`): [0] `alpha` and
+[1] `betta` (both capped at 1), [2] 1 / `dt`, [3] `rateLimTimeOut`, [4..5] `rateLim`
+pair, [6] `accelLimTimeOut`, [7..8] `accelLim` pair, [9] 1 / `inertialTimeMax`
+(`limTimeOut` is the fallback for both time-outs).
+
+Gains are step-independent: with `n = min(elapsed x (1/dt), 10)` (10 = `1472ab004`),
+`alpha_eff = 1 - (1 - alpha)^n` and `betta_eff = 1 - (1 - betta)^n` (power routine
+`146c6e9a0`); `n <= 0` gives gains of 1. A limit that is not yet active is 2.1e9
+(`1472a92b4`).
 
 1. A record whose start time is not before the measurement is **initialised** from
    the measurement (angles, range, speed, id, pose, rates from `1436af3c0`) and the
    update succeeds.
 2. Otherwise the state is predicted to the measurement time and three tests run in
-   this order: radial speed, range, direction. For each: the limits are interpolated
-   between the pair by `min(1, coasted time x 1/inertialTimeMax)` and apply only after
-   the filter has run longer than the time-out; the innovation-implied rate change
-   must stay below the rate limit, and the resulting rate below the acceleration
-   limit.
+   this order: radial speed, range, direction. For each, with
+   `k = min(1, coasted time x 1/inertialTimeMax)` and `limit = pair[0] + (pair[1] -
+   pair[0]) x k`, active only once the filter has run longer than its time-out:
+   `d = betta_eff x innovation / elapsed` must satisfy `|d| < accelLim x elapsed`
+   and `|rate + d| < rateLim`. (Direction uses the vector form of both; its limits
+   are multiplied by the predicted range.)
 3. All three pass: the state is corrected (alpha on the value, beta on the rate), the
    coasted time and the rejected byte are cleared, **the record's id becomes the
    measurement's id**, and the pose and time are refreshed.
@@ -557,9 +569,9 @@ Not read to the end (addresses are the continuation targets):
    `1436bd840`, frame `1436a7110`, centre clamp `1436af190`, radar frame `1436a3e90`.
    Needed for search and acquisition timing; single-target track does not use them
    beyond the frame.
-2. Filter arithmetic in `1436beb60`: the exact gain expression (alpha/betta with the
-   gain time scale) and the order of operations; `1436af3c0`, `1436afa70`,
-   `1436d2350`.
+2. Filter arithmetic in `1436beb60`: gains and tests are in section 7.3; the
+   operation order of the state correction, the back-conversion `1436afa70` and the
+   initial rates `1436d2350` were not transcribed.
 3. Track-while-scan: actions 0x16, 0x18, 0x19 and eviction `1436be6a0`. The earlier
    document describes action 0x19 on build 2.59.0.86; it has to be re-read here.
 4. Centre and cue actions 0x26, 0x27, 0x1f..0x25, speed gate 0x2a, designation
@@ -567,7 +579,7 @@ Not read to the end (addresses are the continuation targets):
 5. World query `1405f90e0` (scan candidates) and ECM path `1405fa4f0`: read only at
    the call sites. No fleet aircraft carries an `ecm` sensor, so jamming has no source
    in the 96-jet fleet; the path itself is not verified.
-6. The clutter argument of the brightness test and the kernel's clutter mode for the
+6. The compression function and clutter argument of the brightness test (6.3) and the kernel's clutter mode for the
    aircraft radar (sampled or analytical per signal).
 7. Nothing was executed. Numerical identity needs the emulation oracles the seeker
    work uses.
