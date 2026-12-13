@@ -1,8 +1,8 @@
 # Mechanics-recovery milestone
 
 Status: **RESUMED 2026-12-13, IN PROGRESS** (continuation on branch `seeker-cm-recovery`).
-Rows changed in the continuation cite a `recovery-*.md` document. Count now: 44 RECOVERED,
-12 PARTIAL, 0 BLOCKED, 4 NOT APPLICABLE. Implementation, validation and live integration
+Rows changed in the continuation cite a `recovery-*.md` document. Count now: 46 RECOVERED,
+10 PARTIAL, 0 BLOCKED, 4 NOT APPLICABLE. Implementation, validation and live integration
 remain separate milestones.
 
 ## Classification and stopping rule
@@ -99,8 +99,8 @@ Evidence paths are relative to this specification directory unless stated.
 | LCH-01 | Shooting-aircraft release/envelope and gear/bay/flight constraints | RECOVERED | `current-ir-recovery-audit.md`; shared selected-weapon, gear/bay/count/flight gates; radar provider obligations remain LCH-02 |
 | LCH-02 | What the scripted/AI launcher must maintain for SARH | PARTIAL | Actual provider, illumination, sensor modifier and source-channel constraints under review |
 | WARN-01 | RWR detection, threat/lock/launch state and displayed warnings | PARTIAL | Current30 RWR resources retained; consumer/state chronology recovery active |
-| WARN-02 | MAW detection, timing, warning state and aircraft availability | PARTIAL | Current7 MLWS resources/loader found; actual detector and warning consumers active |
-| WARN-03 | MAW/RWR-linked automatic countermeasure commands | PARTIAL | 140d6c080 consumer located; exact scheduler/program and command ordering active |
+| WARN-02 | MAW detection, timing, warning state and aircraft availability | RECOVERED | `recovery-warnings.md`: loaded properties 144054a80, scan gate, candidate eligibility 1405fe590, closure/angle/signal/sector/ray tests, record association and the zero record timeout in 144055b40, publication 144056e50, frame timing |
+| WARN-03 | MAW/RWR-linked automatic countermeasure commands | RECOVERED | `recovery-warnings.md` section 3 with `recovery-frame-order.md`: scheduler in the frame input update, detectors in the later sensor pass, commit and gate in the next tick; 140e546a0 is a state-apply method, not a second scheduler caller; scheduler and programs in `current-radar-warnings.md` and `current-cm-automatic-programs.md`; spacing of repeated releases inherits the open point of CM-04 |
 | LIVE-01 | Countermeasure control sampling and native per-tick command order | PARTIAL | `recovery-frame-order.md` sections 1 to 5: frame 1402d2370, unit worker, tick loop with per-tick commit, tick order 140e42db0; open: the per-tick shift of the command words (section 6) |
 | LIVE-02 | 3D decoy pose/lifetime/interpolation data and sound/render side effects that affect mechanics | PARTIAL | Visual pose algorithms recovered; applicable outer-wrapper/side-effect audit remains |
 | LIVE-03 | Complete replay-relevant state, IDs, RNG, queues and asynchronous completion order | PARTIAL | Component state layouts recovered; complete scheduler/publication/collision order still active |
