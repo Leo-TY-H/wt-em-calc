@@ -88,16 +88,89 @@ the wait for the next physics tick, and the programs keep emitting while the hol
 `140e546a0`, listed earlier as a possible second caller of the scheduler, applies a
 received state record and is not part of the recurring frame.
 
-## 4. Status
+## 4. Radar warning receiver — `1440335f0` (WARN-01, native part)
+
+For this class the property interface offsets equal the loader's (`14402fc70`).
+
+Loaded keys: `receivers` (count `+0x18`, records `+0x1c`: orientation, `azimuthWidth`,
+`elevationWidth`, `indicate`), `matchSector` `+0x420`, `detectTracking` `+0x424`,
+`detectLaunch` `+0x425`, `targetTracking` `+0x426`, `targetSuperResolution` `+0x427`,
+`trackedTargetsMax` `+0x428`, `targetRangeFinder` / `targetRange` `+0x42c…+0x434`,
+`friendFoeId` `+0x438`, `targetHoldTime` `+0x43c`, `signalHoldTime` `+0x440` (reciprocal
+`+0x444`), `signalSoundHoldTime` `+0x448`, `newTargetHoldTime` `+0x44c`, per-radar-type
+rows `+0x450` (count `+0x458`; 0x28 bytes: three 12-byte triples for search / track /
+launch = group id, value, threat-flag bits; `detectTracking` `+0x24`, `detectLaunch`
+`+0x25`), group rows `+0x460` (count `+0x468`), `mandatoryRecognition` `+0x470`,
+`priorityTargetSelection` `+0x471`, threat-flag words for search `+0x474`, track `+0x478`,
+launch `+0x47c`, the per-group program map `+0x490` (count `+0x498`) and the default
+programs `track` `+0x4a4`, `launch` `+0x4a8`.
+
+Session switches: `Rwr.searchBandMask`, `trackBandMask`, `weaponRcBandMask`,
+`illuminationBandMask` (`14805f1f0…fc`, loader `143653d70`); gameplay `detectFriendlies`
+`147b29479`, `detectOwnWeapon` `147b2947a`, `unlimitedRwrFrequencyBandsMask` `147b2947c`,
+`maxTargetAgeToTickMult` `147b29480` (2.0), `sensorsDetectDeadUnits` `147b26254`; player
+options `rwrSensitivity` `147b29488`, `rwrFriendlyTargetsIndication` `147b2948c`; and
+three bytes `147b29484…86` (use the receiver's own band mask, hide unrecognised
+emitters, apply friend-or-foe) whose producers were not located.
+
+Update, per call (owner alive, sensor enabled):
+
+1. Receiver position = owner transform × mount offset (`+0x28…+0x30`).
+2. Emitters from `1405f8a00` (class 2): world unit array `+0x320`, then array `+0x338`,
+   each in stored order through eligibility `1405f8f30`, then the entity query
+   `147b9bea8` (callback `1405fed30`). The owner itself is skipped by id.
+3. Per emitter: antenna point (virtual `+0x38`, box centre from `+0x60`), distance `d`,
+   threshold `d² × (+0xc) × rwrSensitivity`.
+   - Query A (virtual `+0x10`, mask = bands | search | track): above threshold →
+     detected; the track bit makes it **track** when `detectTracking` (sensor or type
+     row) allows, else the bit is cleared.
+   - Query B (mask = bands | weapon link | illumination): above threshold and
+     `detectLaunch` (sensor or type row) → **launch**; the stronger of the two signals
+     supplies the source point.
+   - Neither → next emitter.
+   - Recognition: the type row's triple for the level gives the group id, value and
+     flag bits; a missing row or −1 falls back to the first group row whose bit is in
+     the signal's flags; an unrecognised (−1 with `mandatoryRecognition` and rows) or
+     −2 emitter is skipped when the hide switch is on.
+   - A non-hostile emitter passes only by the `rwrFriendlyTargetsIndication` mode.
+   - Receivers in order: azimuth/elevation test in the receiver frame. On the first
+     that sees it: line of sight `1413d97b0` with the signal-class attenuation pair from
+     table `14808d910` and the factor `146c6e9a0`; a blocked ray or a signal below the
+     threshold after attenuation drops the emitter.
+   - Record choice: with `targetTracking`, the first record of the same group whose
+     display direction is within `matchSector` (or, with `targetSuperResolution`, the
+     same identity); otherwise the first record of the same identity updated within
+     `maxTargetAgeToTickMult × (now − previous time)`; otherwise a new record (oldest
+     dropped at 16).
+   - Record: identity, last time, body and display directions, range fraction, track
+     byte, launch byte, group id, hostile byte, receiver bits, receiver value, the
+     row's value, and the flag word (row bits with the track and launch words, or the
+     search word when neither).
+4. Records older than `targetHoldTime` are removed.
+5. With `targetTracking` and more than `trackedTargetsMax` records: without
+   `priorityTargetSelection` the lowest level (search < track < launch) is removed,
+   the older update first; with it, the comparator at `144035050…` (unrecognised first,
+   then level, then the row value, then range with a range finder) removes records and
+   the priority index `+0x488` (first recognised record) is kept in step.
+6. Newest update times: launch `+0x498`, track `+0x494`, search `+0x490`; newest
+   creation `+0x49c`.
+7. Program index `+0x48c`: the priority record's group through the program map; else
+   the default launch program while `now − newest launch < signalHoldTime`; else the
+   default track program while `now − newest track < signalHoldTime`; else −1. The 30
+   current resources author no programs (earlier specification), so `+0x48c` stays −1
+   and the receiver feeds the aircraft-level programs only through its records.
+
+## 5. Status
 
 - WARN-02: **RECOVERED** (sections 1 to 3; availability per aircraft is the retained
   `radar-sensor-resources.json`, seven resources).
 - WARN-03: **RECOVERED** as a mechanism: scheduler and programs in the earlier
   specifications, their order here. It inherits the open point of
-  `recovery-frame-order.md` §6 for the exact spacing of repeated releases, and its
-  radar-warning inputs come from WARN-01.
-- WARN-01 (radar warning receiver: classification, hold, priority, display): still
-  **PARTIAL**; not re-read in this pass. Targets as listed in
-  `current-radar-recovery-audit.md` items 4 and 5.
+  `recovery-frame-order.md` §6 for the exact spacing of repeated releases.
+- WARN-01: **PARTIAL, narrowed.** The receiver's detection, levels, recognition,
+  record keeping, limits and program selection are section 4. Open: the display bridge
+  (`1418b7270`, `1418b8590` and the two unit sensor lists `+0x1190` / `+0x11a0`), the
+  producers of the three switch bytes, and the emitter-side signal method for each
+  emitter kind (launcher radar, missile seeker) as an input of query A and B.
 
 Not claimed: any port or numerical test.
