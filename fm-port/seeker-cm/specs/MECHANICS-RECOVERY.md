@@ -1,8 +1,8 @@
 # Mechanics-recovery milestone
 
 Status: **RESUMED 2026-12-13, IN PROGRESS** (continuation on branch `seeker-cm-recovery`).
-Rows changed in the continuation cite a `recovery-*.md` document. Count now: 46 RECOVERED,
-10 PARTIAL, 0 BLOCKED, 4 NOT APPLICABLE. Implementation, validation and live integration
+Rows changed in the continuation cite a `recovery-*.md` document. Count now: 47 RECOVERED,
+9 PARTIAL, 0 BLOCKED, 4 NOT APPLICABLE. Implementation, validation and live integration
 remain separate milestones.
 
 ## Classification and stopping rule
@@ -74,7 +74,7 @@ Evidence paths are relative to this specification directory unless stated.
 | RAD-02 | SARH transmitter/receiver geometry and actual illumination provider | PARTIAL | Current provider/emitter chain recovered in parts; active-device correction and record production audit |
 | RAD-03 | ARH activation and pitbull transitions | RECOVERED | `current-radar-connected.md`; 145524c20 phase gates, no invented pitbull range |
 | RAD-04 | Inertial midcourse, noise and prediction | RECOVERED | Current IR/radar inertial specifications; 14550ab90,14550b4f0,143580e30 |
-| RAD-05 | Datalink channels, freshness, selection, reconnect and handoff | PARTIAL | Shared numeric helpers recovered; exact launcher record/device production remains in audit |
+| RAD-05 | Datalink channels, freshness, selection, reconnect and handoff | RECOVERED | `recovery-launcher-handover.md`: 80-byte row layout (reader 14410dcf0), local builder 140d878d0, radar descriptor 1436aa790/1436aa450/1436a9d10, publication gate, selection 14550fba0, lag clamp 147b24688 (designationLagCompensationMax 0.2), navigation keys 14550a8e0. Radar track record production is RAD-02 |
 | RAD-06 | Beam/FOV/gimbal limits, scan, sidelobes and bistatic geometry | RECOVERED | Current radar frame/property/search specifications |
 | RAD-07 | Doppler gates and notch behavior | RECOVERED | Current return/gate/tracking algorithms; exact gate intersection and native order |
 | RAD-08 | Clutter, sampled ground return and suppression | RECOVERED | `current-radar-sampled-ground.md`; original sampled kernel and initialized reflectivity data |
@@ -97,7 +97,7 @@ Evidence paths are relative to this specification directory unless stated.
 | CM-13 | Seed initialization, ownership and complete reached draw order | PARTIAL | `recovery-rng-and-mass.md`: whole-program census of 147b202b8 (1,350 references, 457 functions, 4 address-taking); creation, flight, expiry and ground contact settled (flare ground contact advances four steps in 140300680, chaff none; both sites of 140beb830 excluded); new consumer: two steps in the gun update tail 1413e8b40 per shot of the controlled unit; open: the shot-flag producer and the syncGunRocketLaunch second execution (section 2) |
 | CM-14 | Ammunition/dispenser mass and drag effects on the flown aircraft | RECOVERED | `recovery-rng-and-mass.md` section 5: 1431a2930 once per tick before the weapon controller; collector every 44 ticks at phase unit id & 0x7ff, or every tick under the two flag conditions; getters in `current-cm-loadout.md` |
 | LCH-01 | Shooting-aircraft release/envelope and gear/bay/flight constraints | RECOVERED | `current-ir-recovery-audit.md`; shared selected-weapon, gear/bay/count/flight gates; radar provider obligations remain LCH-02 |
-| LCH-02 | What the scripted/AI launcher must maintain for SARH | PARTIAL | Actual provider, illumination, sensor modifier and source-channel constraints under review |
+| LCH-02 | What the scripted/AI launcher must maintain for SARH | PARTIAL | `recovery-launcher-handover.md`: frame 1455218d0, beam direction 143666830, gimbal clamp 1436ad950, illumination flag actions 0x2e/0x2f/0x30 in 1436b1170, launch notification 14067e2f0; transmitter power/band/beam are the missile's own. Ideal illuminator stand-in defined (Leo 2026-12-13). Open: radar states that set illumination, frame 1436a3e90, sensor virtual +0x120 |
 | WARN-01 | RWR detection, threat/lock/launch state and displayed warnings | PARTIAL | `recovery-warnings.md` section 4: receiver update 1440335f0 recovered (emitter order, search/track/launch levels by band masks, type-row recognition, sector and ray tests, record keeping, hold, tracked-target limit, priority, program index) with the loader key map and session switches; open: the display bridge 1418b7270/1418b8590 with the two sensor lists, the producers of three switch bytes, and the emitter-side signal method per emitter kind |
 | WARN-02 | MAW detection, timing, warning state and aircraft availability | RECOVERED | `recovery-warnings.md`: loaded properties 144054a80, scan gate, candidate eligibility 1405fe590, closure/angle/signal/sector/ray tests, record association and the zero record timeout in 144055b40, publication 144056e50, frame timing |
 | WARN-03 | MAW/RWR-linked automatic countermeasure commands | RECOVERED | `recovery-warnings.md` section 3 with `recovery-frame-order.md`: scheduler in the frame input update, detectors in the later sensor pass, commit and gate in the next tick; 140e546a0 is a state-apply method, not a second scheduler caller; scheduler and programs in `current-radar-warnings.md` and `current-cm-automatic-programs.md`; spacing of repeated releases inherits the open point of CM-04 |

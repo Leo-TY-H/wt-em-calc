@@ -33,7 +33,7 @@ def main():
     n = 0
     for disp in disps:
         pat = struct.pack('<I', disp)
-        tag = '+ 0x%x]' % disp
+        tag = '+ 0x%x]' % disp if disp < 0x80000000 else '- 0x%x]' % (0x100000000 - disp)
         for name, sva, vsize, raw, rsize, chars in im.sections:
             if not chars & 0x20000000:
                 continue
