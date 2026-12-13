@@ -5,6 +5,7 @@ Usage: scan_disp.py DISP[,DISP...] [--write] [--fn LO:HI[,LO:HI...]] [--mn m1,m2
   --fn     only functions starting inside one of the hexadecimal ranges
   --mn     only these mnemonics (prefix match)
   --ctx    print the last two strings referenced just before the instruction
+Code outside every unwind chunk (leaf functions) is scanned too and marked "leaf".
 Read-only research tool for the pinned executable.
 """
 import struct
@@ -41,8 +42,19 @@ def main():
             while o != -1 and o < raw + rsize:
                 va = im.base + sva + o - raw
                 c = im.chunk(va)
+                leaf = ''
                 if c:
                     f = im.function(va)[0]
+                else:
+                    # A leaf function has no unwind entry: start after the last int3
+                    # padding byte before the hit (may misalign; marked "leaf").
+                    s = o
+                    while s > max(raw, o - 0x800) and d[s - 1] != 0xcc:
+                        s -= 1
+                    f = va - (o - s)
+                    c = (f, va + 16)
+                    leaf = ' leaf'
+                if True:
                     if not ranges or any(lo <= f < hi for lo, hi in ranges):
                         ins_list = list(im.dis(c[0], c[1]))
                         for k, (ins, note) in enumerate(ins_list):
@@ -54,7 +66,7 @@ def main():
                                     if ctx:
                                         strings = [nn.split('; "')[1] for _, nn in ins_list[max(0, k - 16):k] if '; "' in nn]
                                         extra = ' | ' + ' / '.join(strings[-2:])
-                                    print('%#x fn %x %x: %s %s%s' % (disp, f, ins.address, ins.mnemonic, s, extra))
+                                    print('%#x fn %x%s %x: %s %s%s' % (disp, f, leaf, ins.address, ins.mnemonic, s, extra))
                                     n += 1
                                 break
                 o = d.find(pat, o + 1)

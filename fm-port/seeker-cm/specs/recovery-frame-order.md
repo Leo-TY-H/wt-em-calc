@@ -60,7 +60,9 @@ Two exclusive arms, selected by `unit+0x58 & 6`:
   - after the loop the remaining time is carried in `FM+0x4e9c` / `+0x4ea0`.
 
 A frame shorter than a step runs no tick: nothing is committed and no weapon code runs
-in that frame. A long frame runs several ticks, each committing the same pending block.
+in that frame. A long frame runs several ticks; with `FM+0x8270` clear each commits the
+same pending block, with it set (the player's own aircraft, section 6) each takes the
+control record in force at that tick.
 
 `140df52b0` also holds the client prediction arm (`unit+0x58 & 2` with `unit+0x90 &
 0x100`): saved controls are replayed tick by tick (`143273ad0`, `143256c10`,
@@ -82,8 +84,9 @@ Call order (addresses ascending along the single path): `140ded420`, `140de8180`
 
 Consequences:
 
-- A command written by the input update of frame N is committed by the first tick run
-  afterwards and is seen by the weapon controller in that same tick.
+- A command written by the input update of frame N is recorded with the tick index of
+  that frame's clock (section 6) and is seen by the weapon controller in that tick,
+  which runs in the same frame. Catch-up ticks before it use the previous record.
 - The mass refresh of a tick runs before that tick's releases; a release is reflected
   by the next refresh, not the current one.
 - The release request, the gun update that turns it into a projectile and the
@@ -121,28 +124,73 @@ For the trigger loop entry `c = 14` (`14148be8x…`):
 So a release needs an edge: the trigger newly pressed, or a channel newly set while the
 trigger is pressed.
 
-## 6. Command words are bit histories — one point still open
+## 6. Command words are bit histories (settled)
 
-The trigger and channel words are not plain flags:
+The trigger and channel words are bit histories: bit k is the state k control records
+ago. The shift is done by **`14385c660(block)`**, a leaf with no unwind entry (which is
+why the function-based scans missed it), called at one place only, `140df90a9`, on the
+pending block `FM+0x39e8`:
 
-- Input application `140deab90` (and the interface setter `14326d820`): triggers 0..2
-  are only ORed with 1; triggers 3..15 use "pressed → `|= 1`; released → clear bit 0
-  **only if bit 1 is set**"; the two channel words are only ORed with 1.
-- The scripted setter `1411344f0` and interface slot `+0x20` (`14326d870`) write the
-  committed word as `value + word × 2`.
-- `143861810` merges two control records as `(A.word << n) | (B.word >> m)`.
-- The program emit steps replace bit 0 (`1472d73b8/3c4` tables) and never clear it
-  when idle; the AI program `1407f7e10` clears it itself.
+- `shl 1` on block `+0x81c … +0x888` (28 words: triggers 0..15 = `FM+0x4204…+0x4240`,
+  nine further words, the two countermeasure channel words `FM+0x4268/+0x426c`, and
+  `FM+0x4270`), on `+0xb24`, `+0xb28` and on three words of every engine record
+  (`+0x458`, `+0x45c`, `+0x484`, stride 0x3c, count `+0x450`);
+- then the 3-slot stick history: index `+0x2a` advances modulo 3 and the stick values
+  `+0xc/+0x10/+0x14`, quantised to ±32767, are stored at `+0x18 + 6·index`; `+0xb58 = 0`.
 
-These only make sense if bit 0 of each word moves to bit 1 once per tick (bit k = the
-state k ticks ago), which is also what re-arms the edge gate of section 5 after the
-key is released and between two program emits. That per-tick shift was **not located**:
-it is not in the commit (`140dfbfc0…140dfc147`), not in `143193e60`, `140df4a20`,
-`140e429a0` (a pending ← committed copy for carried units only) or the control-block
-methods `14385bad0`, `14385c860`, `143195410`, and no instruction addresses the
-pending words `FM+0x4204…+0x4270` with a shift. It is reached through a pointer. Until
-it is found, the number of ticks a pressed bit stays visible, and therefore the exact
-spacing of repeated releases, is not established.
+So after the shift bit 0 of every command word is **clear** and bit 1 holds the state
+just recorded.
+
+**When it runs.** `FM+0x8270` is set at the top of `140df52b0` to 1 when `FM+0xa0c5` is
+set, else to the owner virtual `+0x10` (`140fd7c60`): for a unit with flag
+`unit+0x90 & 0x100` (the player's unit) it is 1 unless the unit is alive with
+`unit+0x3258` non-zero. With `FM+0x8270 = 1` and `unit+0x58 & 2`, each frame, before
+the tick loop (`140df5bbf…140df90ae`):
+
+1. `n = trunc(t / step)` (`step = FM+0x4ea8`, the same clock as the tick loop).
+2. If the control-record ring (`FM+0x48c8`, count `+0x48d8`, 0xee0 bytes a record) is
+   empty or its last record's stamp (`+0x2c`) differs from `n`, **a new record is made**:
+   - the weapon release limits are checked on the pending words, where "newly pressed"
+     is bit 0 set and bit 1 clear, and a refused trigger has its bit 0 cleared;
+   - the pending block is stamped (`+0x2c = n`, sequence `+0x30 = ++FM+0x48e0`) and
+     copied to the end of the ring;
+   - a network client (`unit+0x58 == 3`) serialises it (`14385c860`) and sends it;
+   - `14385c660` shifts the pending words.
+3. Otherwise only the stamp is refreshed (`FM+0x3a14 = n`) and nothing is shifted.
+
+**Commit.** In the tick loop a unit with `FM+0x8270 = 1` does not copy the pending
+block. `143195410(FM, tick, prune, 0, unit+0x60)` copies to the committed block the
+last ring record whose stamp is ≤ the tick, and drops older records when `prune`
+(`unit+0x58 & 4`) is set. The loop is also capped at the last record's stamp + 1.
+The record was copied before the shift, so its bit 0 is the live state.
+
+**Input side.** Input application `140deab90` and the interface setter `14326d820`:
+triggers 0..2 are only ORed with 1; triggers 3..15 use "pressed → `|= 1`; released →
+clear bit 0 only if bit 1 is set"; the two channel words are only ORed with 1. With the
+shift this reads: a press stays in the pending word until a record has taken it, even
+if the key is released first; after the record bit 0 is already clear and the input
+sets it again in each frame the key is still held. The scripted setter `1411344f0`
+and interface slot `+0x20` (`14326d870`, on the committed word) write `value + word × 2`,
+the same history without the ring. `143861810` merges two records as
+`(A.word << n) | (B.word >> m)`.
+
+**What this fixes for countermeasures.**
+
+- A program emit ORs bit 0 of trigger 14 and of the channel word (and never clears
+  them). The record that follows carries the 1; the shift clears both. Unless the
+  program emits again, the next record carries 0. One emit therefore gives exactly one
+  record with the bits set.
+- The gate of section 5 fires in the tick that commits that record (channel newly set,
+  or trigger newly pressed) and cannot fire again until a record without the bit has
+  been committed. Two emits in consecutive records give one release: the smallest
+  spacing of repeated releases is two records, that is two frames in which the tick
+  index advanced.
+- A held manual key keeps bit 0 of trigger 14 set in every record; releases then come
+  only from channels that become set again, which is the program's own period.
+- With more than one frame inside a tick, presses accumulate in the pending word and
+  are recorded once, at the first frame of the next tick index. With several ticks in
+  a frame, all ticks from the record's stamp on see the same record; the cache bytes of
+  section 5 keep that to one release.
 
 ## 7. Projectiles in the frame (LIVE-03, partly)
 
@@ -167,21 +215,45 @@ trace jobs once per frame (pool `147b7a118`, the Rocket query pool of
 So a countermeasure released in an aircraft tick of frame N is created during
 `updateModels`, appears at the next creation drain, is moved by `projectilesMove`
 (which queues its swept trace), has that trace run before the sensor pass of the same
-frame, and has the result consumed by `projectilesInteract`.
+frame, and has the result consumed by `projectilesInteract` of the next frame.
 
-**Open:** the position of `projectilesInteract` relative to the world update inside
-stage 0 (the two systems are ordered by the entity-system scheduler from their
-before/after lists, not by a direct call), i.e. whether a trace queued in frame N is
-consumed at the end of N or the start of N+1.
+**Order inside stage 0 (settled).** The two are different kinds of system. A
+descriptor is 0xc8 bytes: name `+0x40`, update callback `+0x48`, event callback
+`+0x50`, stage mask `+0x80`, before list `+0xa0`, after list `+0xa8`, tags `+0xb0`,
+file `+0xc0` (read against `input_update_scene_es`, the known `ActUpdateInput`
+subscriber, and against `main_update_tick_updater_es`, whose lists are "before
+`main_update_after_tick_updater_es`" and "after `main_update_before_tick_updater_es`,
+camera, hero").
+
+- `main_update_tick_updater_always_es` (`147b76110`) is an **update** system of stage 0
+  (stage mask 1), before `main_update_pausable_es`.
+- `main_update_pausable_es` (`147b765c0`, update callback `1402d5040`, after camera and
+  hero) sends, immediately (`143101ae0`), `ActUpdatePausable` (`7c6de251`) when the
+  time speed `world+0x1d4` is non-zero or `147baa34b` is set, else `ActUpdatePaused`
+  (`5009baa8`).
+- `main_update_tick_updater_es` (`147b77948`) is an **event** system for
+  `ActUpdatePausable` (event set built by `1402d9020`).
+
+Event names registered at the top of `1402d9280`: `ActUpdateAlways 876892a7`,
+`ActUpdateInput 6123161e`, `ActUpdatePausable 7c6de251`, `ActUpdatePaused 5009baa8`,
+`ActPostUpdate a45b5eec`, `ActBeforeParallelFrame b293fb68`.
+
+So in every frame `projectilesInteract` runs **before** the world update. A swept
+trace queued by `projectilesMove` in frame N is started after stage 0 of frame N
+(`140388a70`) and its result is consumed by `projectilesInteract` at the start of
+stage 0 of frame N+1, before the unit ticks of N+1. While the game is paused the
+world update does not run and `projectilesInteract` still does.
 
 ## 8. Status
 
 - CM-05 (paired selection, admission): **RECOVERED** — parent gate in section 5,
   mount settings in `recovery-cm-loadout-selection.md`, selector in `current-cm-loadout.md`.
 - CM-04 (programs, timers, held input) and LIVE-01 (control sampling and per-tick
-  order): **PARTIAL, narrowed to section 6**. Frame order, tick loop, commit, per-tick
-  order and the consuming gate are recovered (sections 1 to 5) for the unit simulated
-  on this machine; the network client's prediction arm is out of the simulator's scope.
-  Open: the per-tick shift of the command words.
+  order): **RECOVERED**. Frame order, tick loop, control records, the shift of the
+  command words, per-tick order and the consuming gate (sections 1 to 6) for the unit
+  simulated on this machine; the network client's prediction arm is out of the
+  simulator's scope.
+- LIVE-03: the projectile pass order is settled (section 7); the row stays PARTIAL on
+  the points left open in CM-13.
 
 Not claimed: any port or numerical test of these paths.
