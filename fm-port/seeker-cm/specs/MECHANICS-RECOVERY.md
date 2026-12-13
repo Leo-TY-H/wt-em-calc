@@ -1,10 +1,9 @@
 # Mechanics-recovery milestone
 
-Status: **STOPPED — INCOMPLETE**, at the user's subsequent instruction:
-"collect findings and stop". This explicitly ends investigation before the
-previous completion condition is satisfied. Unresolved work remains PARTIAL;
-no item is promoted to RECOVERED or called BLOCKED merely because work stopped.
-Implementation, validation and live integration remain separate milestones.
+Status: **RESUMED 2026-12-13, IN PROGRESS** (continuation on branch `seeker-cm-recovery`).
+Rows changed in the continuation cite a `recovery-*.md` document. Count now: 43 RECOVERED,
+13 PARTIAL, 0 BLOCKED, 4 NOT APPLICABLE. Implementation, validation and live integration
+remain separate milestones.
 
 ## Classification and stopping rule
 
@@ -83,11 +82,11 @@ Evidence paths are relative to this specification directory unless stated.
 | RAD-10 | Target/chaff association, competition, ordering and ray/cache ownership | RECOVERED | `current-radar-connected.md`; native collector1 initialization, first16 report retention, sorting and mandatory NULL-cache direct ray |
 | RAD-11 | Lock loss, coast and reacquisition | RECOVERED | Current radar mode/tracking/full-parent evidence |
 | RAD-12 | Source/name identities and label/metadata propagation | PARTIAL | Native numerical identity propagation recovered; warning/name-registry consumers still under review |
-| CM-01 | Fully upgraded effective loadout, presets, modifications and available flare/chaff options | PARTIAL | `current-countermeasure-loading.md`; authored alternatives are not simultaneous inventory |
-| CM-02 | Counts, cartridge/group normalization, synchronized count and consumption | PARTIAL | Local synchronous active-owner decrement is recovered; selected ammunition/default-row/remainder-group composition remains under CM loadout audit |
+| CM-01 | Fully upgraded effective loadout, presets, modifications and available flare/chaff options | RECOVERED | `recovery-cm-loadout-selection.md`: preset assembly 140fed990, slot resolution and stable order sort, instantiation order, trigger-grouped gun array, six ammunition rows; preset and rows are scenario inputs |
+| CM-02 | Counts, cartridge/group normalization, synchronized count and consumption | RECOVERED | `recovery-cm-loadout-selection.md` section 4: row search, set block, requested count, per-group allocation and leftover rule; the cartridge normalizer 1414a9450 is gated to ship classes and kinds 3/5, ratio 1 for aircraft |
 | CM-03 | Combined/separate flare/chaff actions and the game's key mappings | RECOVERED | `current-controls-recovery.md`; native action IDs/held dispatch, exact current mouse-aim preset chain and inheritance source |
-| CM-04 | Release programs, periodic/burst timers, state changes and held-input semantics | PARTIAL | Program/trigger kernels recovered; caller and automatic-input chronology audit |
-| CM-05 | Paired dispenser selection, budgets, queues and native launch admission | PARTIAL | Actual inlined category14 selector recovered; complete selected settings and parent gates audit |
+| CM-04 | Release programs, periodic/burst timers, state changes and held-input semantics | PARTIAL | `recovery-frame-order.md`: caller, frame order, commit and consuming edge gate recovered; open: the per-tick shift of the command-word bit histories (section 6) |
+| CM-05 | Paired dispenser selection, budgets, queues and native launch admission | RECOVERED | `recovery-frame-order.md` section 5 (parent gate, next-gun rule 14147f230, limits 14147f7b0) with `recovery-cm-loadout-selection.md` and `current-cm-loadout.md` |
 | CM-06 | Ejection position/direction, attachment matrices and dispersion | RECOVERED | Current emitter/attachment/release specifications, exact tables and current model data |
 | CM-07 | Countermeasure motors, drag, motion, interpolation and inherited velocity | RECOVERED | `current-cm-integration.md`, `current-cm-property-packets.md`, `current-flat-world-recovery.md`; native motor/drag/catchup/history/interpolation and no-water inputs; impact is CM-11 |
 | CM-08 | Flare burn/emission and lifetime behavior | RECOVERED | Same and `current-rocket-signature.md`; all24 native-loaded emission/motor packets, exact burn envelope and ordinary time/range expiry; impact is CM-11 |
@@ -102,7 +101,7 @@ Evidence paths are relative to this specification directory unless stated.
 | WARN-01 | RWR detection, threat/lock/launch state and displayed warnings | PARTIAL | Current30 RWR resources retained; consumer/state chronology recovery active |
 | WARN-02 | MAW detection, timing, warning state and aircraft availability | PARTIAL | Current7 MLWS resources/loader found; actual detector and warning consumers active |
 | WARN-03 | MAW/RWR-linked automatic countermeasure commands | PARTIAL | 140d6c080 consumer located; exact scheduler/program and command ordering active |
-| LIVE-01 | Countermeasure control sampling and native per-tick command order | PARTIAL | Current staging copy/getters and D2/weapon phases recovered in parts |
+| LIVE-01 | Countermeasure control sampling and native per-tick command order | PARTIAL | `recovery-frame-order.md` sections 1 to 5: frame 1402d2370, unit worker, tick loop with per-tick commit, tick order 140e42db0; open: the per-tick shift of the command words (section 6) |
 | LIVE-02 | 3D decoy pose/lifetime/interpolation data and sound/render side effects that affect mechanics | PARTIAL | Visual pose algorithms recovered; applicable outer-wrapper/side-effect audit remains |
 | LIVE-03 | Complete replay-relevant state, IDs, RNG, queues and asynchronous completion order | PARTIAL | Component state layouts recovered; complete scheduler/publication/collision order still active |
 | LIVE-04 | Native tick cadence, operation order and floating-point context | RECOVERED | `current-ir-fp-context.md`; startup/worker MXCSR, Rocket/collision worker linkage and inline fallback context; draft ports remain unvalidated |
