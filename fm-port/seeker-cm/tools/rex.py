@@ -241,7 +241,7 @@ def multi_xref(im, targets):
                     continue
                 for ins, note in im.dis(c[0], c[1]):
                     if ins.address <= p < ins.address + ins.size:
-                        if ('->%x' % int(t[h])) in note:
+                        if ('->%x' % int(t[h])) in note or ins.op_str.endswith('0x%x' % int(t[h])):
                             found.setdefault(int(t[h]), set()).add((ins.address, im.function(p)[0], ins.mnemonic + ' ' + ins.op_str))
                         break
     return found

@@ -1,8 +1,8 @@
 # Mechanics-recovery milestone
 
 Status: **RESUMED 2026-12-13, IN PROGRESS** (continuation on branch `seeker-cm-recovery`).
-Rows changed in the continuation cite a `recovery-*.md` document. Count now: 43 RECOVERED,
-13 PARTIAL, 0 BLOCKED, 4 NOT APPLICABLE. Implementation, validation and live integration
+Rows changed in the continuation cite a `recovery-*.md` document. Count now: 44 RECOVERED,
+12 PARTIAL, 0 BLOCKED, 4 NOT APPLICABLE. Implementation, validation and live integration
 remain separate milestones.
 
 ## Classification and stopping rule
@@ -94,8 +94,8 @@ Evidence paths are relative to this specification directory unless stated.
 | CM-10 | Fresh factory, property binding, launch record, event publication and owner effects | RECOVERED | `current-cm-recovery.md` and shared phase audit; factory, record/body setup, owner notification, synchronous release event and deferred registration prefix |
 | CM-11 | Ground collision, impact, expiry, source retirement and spatial-grid lifecycle | RECOVERED | `current-cm-collision.md`; actual Rocket query/result chain, current nonterminal terrain contact, owner/projectile exclusions, exact depth/expiry/retirement and grid lifecycle |
 | CM-12 | RNG arithmetic, tables and distributions | RECOVERED | Current weapon/seeker random specifications and original-instruction evidence |
-| CM-13 | Seed initialization, ownership and complete reached draw order | PARTIAL | Shared/local/fixed seeds recovered; reached presentation/event child seed effects in audit |
-| CM-14 | Ammunition/dispenser mass and drag effects on the flown aircraft | PARTIAL | Native getters and1431a06f0→1431f3c70 recovered; phase/order documentation under review |
+| CM-13 | Seed initialization, ownership and complete reached draw order | PARTIAL | `recovery-rng-and-mass.md`: whole-program census of 147b202b8 (1,350 references, 457 functions, 4 address-taking); creation, flight, expiry and ground contact settled (flare ground contact advances four steps in 140300680, chaff none; both sites of 140beb830 excluded); new consumer: two steps in the gun update tail 1413e8b40 per shot of the controlled unit; open: the shot-flag producer and the syncGunRocketLaunch second execution (section 2) |
+| CM-14 | Ammunition/dispenser mass and drag effects on the flown aircraft | RECOVERED | `recovery-rng-and-mass.md` section 5: 1431a2930 once per tick before the weapon controller; collector every 44 ticks at phase unit id & 0x7ff, or every tick under the two flag conditions; getters in `current-cm-loadout.md` |
 | LCH-01 | Shooting-aircraft release/envelope and gear/bay/flight constraints | RECOVERED | `current-ir-recovery-audit.md`; shared selected-weapon, gear/bay/count/flight gates; radar provider obligations remain LCH-02 |
 | LCH-02 | What the scripted/AI launcher must maintain for SARH | PARTIAL | Actual provider, illumination, sensor modifier and source-channel constraints under review |
 | WARN-01 | RWR detection, threat/lock/launch state and displayed warnings | PARTIAL | Current30 RWR resources retained; consumer/state chronology recovery active |
