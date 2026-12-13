@@ -468,6 +468,32 @@ machine back to search and switches the illumination machine off.
   direction and range from the active track's filtered state and its velocity from the
   object named by the track's id. After a transfer to chaff, the row's velocity is the
   bundle's.
+- Staleness. In track the record is either corrected or coasted on **every 1/48 s
+  step**, and both paths set the record time to the step time. In track-while-scan
+  the scanning machine runs extrapolateTargetsOfInterest on every update (all 61
+  fleet machines that match tracks do), so between sweeps the record is dead-reckoned
+  and its time is again the step time. A row is therefore never a sweep old in time;
+  what ages between sweeps is the information (the coasted time `+0x64`). The 0.2 s
+  lag clamp on the missile side only bridges the frame against the radar step.
+
+Fleet values (64 radar files): track loss `timeOut` 3 s with `dirRateLim` 1 rad/s in
+140 uses, track-while-scan time-outs 4 to 16 s; illumination `timeOut` 60 s in all 55
+files that illuminate; `pauseMax` 20 s (66 uses) or 30 s (44).
+
+### 7.7 Frames used by the track code
+
+- Radar frame `1436a3e90(ctx, owner rotation, config, scan state, out)`: with no
+  pattern selected the frame is the owner's rotation; otherwise
+  `1436a7110(owner rotation, pattern, centre +0x553c, +0x5544, owner stabilisation
+  flag 14067b8d0, turret angle)`. The turret angle is 0 for the fleet (no radar has a
+  turret index, `current-radar-connected.md`). `1436a7110` splits the owner rotation
+  into heading, pitch and roll, holds the frame level within the pattern's
+  `pitchStabLimit` / `rollStabLimit` / `yawStabLimit` (pattern `+0x14..+0x1c`,
+  `pitchStabMandatory` `+0x20`) and returns the gimbal box; its arithmetic is
+  vectorised and was not transcribed.
+- `1436af3c0(pose, record)`: world point = antenna position + range x (frame rotated
+  by azimuth then elevation); target radial speed = record speed - direction . owner
+  velocity.
 
 ## 8. Illumination and weapon channels
 
@@ -513,7 +539,8 @@ The emission record's name (`1436ab0c0`): signal name if present, else transceiv
 name, else radar name; overridden by the illumination transmitter's name while it
 radiates and the query asks for `illuminationBandMask` (`14805f1fc`); overridden by
 the RC transmitter's name for `weaponRcBandMask` (`14805f1f8`). RWR group rows are
-keyed by the same table. A port must compare names, not carry the integers across
+keyed by the same table (class bits and the RWR side: `recovery-warning-display.md`
+section 6 on branch `seeker-cm-recovery`). A port must compare names, not carry the integers across
 builds.
 
 ## 10. Coverage and what is not finished
@@ -522,7 +549,7 @@ builds.
 | --- | --- |
 | RAD-02 (launcher radar) | Scheduler, event machine, action table, detection path, track records, filter logic, loss rule, illumination: recovered. Open: items below. |
 | RAD-12 (source names) | Radar side recovered (section 9). The RWR table side is WARN-01 (sibling thread). |
-| LCH-02 (what the launcher must maintain) | Illumination states and the launch notification recovered (section 8). Open: frame transform `1436a3e90` arithmetic. |
+| LCH-02 (what the launcher must maintain) | Illumination states and the launch notification recovered (section 8). Open: stabilisation arithmetic inside `1436a7110`. |
 
 Not read to the end (addresses are the continuation targets):
 
