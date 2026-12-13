@@ -201,7 +201,7 @@ checkWeaponRcTransmissionTimeOut, undesignateTarget, checkRalt, checkTilt.
 | 0x1b | setTargetDesignationRange | Cue limits `+0x54d0..+0x5510`. | skim |
 | 0x1c..0x1e | updateActiveDetectedTarget, setNext..., setDetectedTargetActive | Selected contact `+0x6738`, `+0x8558`. | skim |
 | 0x1f..0x25 | setCue* | Cue block `+0x5568..+0x5584`. | skim |
-| 0x26 / 0x27 | setCenterAzimuth / setCenterElevation | Scan centre `+0x553c`, `+0x5540`; sources constant, activeTargetOfInterest, activeDetectedTarget, targetDesignation, designationCue, body. | skim |
+| 0x26 / 0x27 | setCenterAzimuth / setCenterElevation | Scan centre `+0x553c`, `+0x5540`; sources 0 constant, 1 activeTargetOfInterest (filtered track angle), 2 activeDetectedTarget, 3 targetDesignation (`+0x5518`, `+0x551c`), 4 designationCue, 5 body. | 0x26 full except cue arithmetic; 0x27 skim |
 | 0x28 | setCenterToAim | Scan centre from the aim direction (3 uses). | no |
 | 0x29 | setDistGatePos | Range gate; section 6.2. | full |
 | 0x2a | setRelSpeedGatePos | Speed gate, same sources. | skim |
@@ -468,6 +468,11 @@ machine back to search and switches the illumination machine off.
   object (cone query along the track direction, gates centred on the filtered track),
   then on targetDetected the filter update, on targetNotDetected coast + loss check
   (N019: `timeOut` 3 s, `dirRateLim` 1 rad/s).
+- The beam follows the filter, not the object: setCenterAzimuth / setCenterElevation
+  with source activeTargetOfInterest copy the active track's filtered angles
+  (`track+4`, `track+8`) into the centre `+0x553c`, `+0x5540` (skipped while the cue
+  byte `+0x5584` is set), and the type-0 track pattern keeps the beam on that centre.
+  The cone query is centred there.
 - A chaff bundle inside the cone and the gates adds to the same sum as the aircraft.
   The measured direction and range are the weighted centroid, and the reported id is
   the strongest return. If the centroid measurement passes the three rate tests the
