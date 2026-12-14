@@ -1,6 +1,7 @@
 # Interface note: engagement core and Fly it live
 
-Status: **proposal, 2026-12-14**, for review by the thread that owns Fly it live
+Status: **reviewed 2026-12-14**; the answers and the changes they cause are in section 8.
+Written as a proposal for the thread that owns Fly it live
 ("Fly real jets in the live simulator"). This thread changes nothing in `WT-FM-LIVE`
 or in the flight-model port. Per Leo's decision 5 it delivers a core and reviewed
 patches; the Fly it live thread applies them.
@@ -184,3 +185,36 @@ Stage 2 is flares and chaff you can drop; the missile still sees through them.
    A workable there?
 6. Which unit id (`unit+8 & 0x7ff`) does the snapshot's aircraft carry? It sets the
    phase of the mass refresh and enters the per-shot seeds.
+
+## 8. Answers from the Fly it live thread (2026-12-14) and what changes
+
+Source: project file `fm-port/seeker-cm-answers.md`. Base for every patch from now on:
+the camera-lag delivery `fm-port/camlag/deliver/` (page patch `C.patch` over the
+flat-ground tree, `fm.wasm` f0a006f4, input log version 3 with the screen aspect).
+
+1. **Second module: accepted.** `cm-core.wasm` in the Worker, `fm_read` bound to
+   `fm_sensor_read`. `fm.wasm` is translator output gated on 96 jets and is not linked
+   with anything else.
+2. **Read export: accepted.** Rebased: `deliver/stage2/fm_sensor_export.patch` adds
+   `scripts/fm_live/fm_sensor_export.h` and one include to the camera-lag
+   `fm_page.cpp` (blob ede906e). It goes into the next `fm.wasm` build with a check
+   that P2 is unchanged on the gates.
+3. **Mass: not as a patch on generated source.** `src/gen` is never edited by hand.
+   The change is delivered as run-tree Python plus a host-input specification; that
+   thread runs the translator and re-gates all 96 jets. Because a release changes the
+   FM's mass, the FM step itself must see it (FMIN bits or a host input), not only
+   the core. `ir_fm_integration_resources.patch` is withdrawn.
+4. **Log: version 4.** Two key bits per tick in the run-length rows, the random start
+   value in the header, old logs load as "no key". The FMIN record is 88 bytes with
+   flag bits 0 to 5 in use; whatever the FM step needs for item 3 goes into FMIN too
+   so the native FM driver replays it.
+5. **Seeker choice: not theirs to answer.** The missile engine belongs to the thread
+   "Make launch envelope truly high fidelity". Option A is workable only if the
+   seeker call's contract is shown to be identical in 2.59.0.34 and 2.61.0.69. Leo
+   has not chosen between A, B and C. Stage 3 matter.
+6. **Unit id:** may differ per jet (each starts from its own overlay). A table for
+   the base and all 96 jets will be written to `fm-port/camlag/deliver/unit_ids.tsv`.
+
+Consequences for stage 2: the core takes its key bits from the Worker and also hands
+the FM step what item 3 needs; the mass change waits for the run-tree form; the unit
+id is a start setting of the core, read from the table.
