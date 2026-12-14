@@ -711,3 +711,53 @@ def priority(type_priority, enemy, weapon, passes_filter, enemy_priority, weapon
     if not passes_filter:
         s += not_passing_priority
     return s
+
+
+# ---- measurement error -------------------------------------------------------
+
+def noise_tables(seed=0x42c5ffb1):
+    """The engine's noise tables (permutation 148053f60, scalar gradients 148054770).
+
+    Generator 143580e30 with its fixed seed, as recovered for the seeker work
+    (`ir_world_inertial.h`): six draws a row, a descending shuffle, 258 entries repeated.
+    """
+    state = [seed & 0xffffffff]
+
+    def lcg():
+        state[0] = (state[0] * 0x41c64e6d + 0x3039) & 0xffffffff
+        return state[0]
+
+    def draw():
+        return float(((lcg() >> 16) & 511) - 256) * 0.00390625
+
+    perm, one = list(range(256)), [0.0] * 256
+    for i in range(256):
+        one[i] = draw()
+        for _ in range(5):
+            draw()
+    for i in range(255, 0, -1):
+        j = (lcg() >> 16) & 255
+        perm[i], perm[j] = perm[j], perm[i]
+    return perm + perm[:258], one + one[:258]
+
+
+def noise(u, tables):
+    """One-dimensional gradient noise (the fragment of action 2 at 1436b9b08)."""
+    perm, one = tables
+    base = math.floor(u)
+    f = u - base
+    i = int(base)
+    left = f * one[perm[i & 255]]
+    right = (f - 1.0) * one[perm[(i + 1) & 255]]
+    return (right - left) * ((3.0 - 2.0 * f) * f * f) + left
+
+
+ERROR_TIME_SCALE = 60.0      # 146ca5c80
+
+
+def measurement_errors(seeds, t, angular_accuracy, distance_accuracy, error_speed, error_gain, tables):
+    """(azimuth, elevation, range) error of a detection; seeds = the kernel's three per-object values."""
+    az = error_gain * angular_accuracy * noise((seeds[0] * ERROR_TIME_SCALE + t) * error_speed, tables)
+    rng = error_gain * distance_accuracy * noise((seeds[1] * ERROR_TIME_SCALE + t) * error_speed, tables)
+    el = error_gain * angular_accuracy * noise((seeds[2] * ERROR_TIME_SCALE + t) * error_speed, tables)
+    return az, el, rng

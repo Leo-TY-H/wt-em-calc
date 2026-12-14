@@ -1145,7 +1145,46 @@ def check_tws_batch(e, rng, n):
     return out
 
 
-CHECKS = {'frame': check_frame, 'tws_batch': check_tws_batch, 'track': check_track, 'events': check_events, 'illumination': check_illumination, 'clear': check_clear, 'brightness': check_brightness,
+def check_noise(e, rng, n):
+    """measurement error of action 2: instructions 1436b9b08..1436b9cc8 with the engine's noise tables"""
+    from unicorn import x86_const as X
+    d = Diff()
+    tables = M.noise_tables()
+    e.wu(0x148053f60, *tables[0])
+    e.wf(0x148054770, *tables[1])
+    speed, gain = f32(0.15), f32(7.5)
+    e.wf(0x14805fdc0, speed, gain)
+    stack = 0x7ffd00000000 + 0x200000
+    xf = lambda reg: struct.unpack('<f', struct.pack('<I', e.m.reg_read(reg) & 0xffffffff))[0]
+    for case in range(n):
+        e.reset_heap()
+        sig, frame = e.alloc(0x9c), e.alloc(0x140)
+        ang, dist = f32(rng.choice([0.0, 0.05, 0.1]) * 0.0174532924), f32(rng.choice([0.0, 10.0, 15.0, 150.0]))
+        e.wf(sig + 0x10, ang, dist)
+        t = f32(rng.uniform(0, 3000))
+        e.wf(frame + 0x6c, t)
+        seeds = [f32(rng.uniform(-20, 20)) for _ in range(3)]
+        e.wf(stack + 0x5e0, *seeds)
+        e.wq(stack + 0x90, frame)
+        m = e.m
+        m.reg_write(X.UC_X86_REG_RSP, stack)
+        m.reg_write(X.UC_X86_REG_RBP, sig)
+        m.reg_write(X.UC_X86_REG_MXCSR, 0x1f80)
+        e.touch(0x1436b9b08, 0x200)
+        m.emu_start(0x1436b9b08, 0x1436b9cc8, count=100000)
+        el, rng_err = xf(X.UC_X86_REG_XMM14), xf(X.UC_X86_REG_XMM10)
+        left, right, frac = xf(X.UC_X86_REG_XMM8), xf(X.UC_X86_REG_XMM12), xf(X.UC_X86_REG_XMM15)
+        az = ((right - left) * ((3.0 - 2.0 * frac) * frac * frac) + left) * xf(X.UC_X86_REG_XMM6)
+        m_az, m_el, m_rng = M.measurement_errors(seeds, t, ang, dist, speed, gain, tables)
+        # the game forms (seed * 60 + t) * speed in single precision; a model in double differs
+        # by the rounding of that argument times the slope of the noise
+        d.add('azimuth_error', az, m_az, max(ang * gain, 1e-9))
+        d.add('elevation_error', el, m_el, max(ang * gain, 1e-9))
+        d.add('range_error', rng_err, m_rng, max(dist * gain, 1e-9))
+    return d.worst
+
+
+CHECKS = {'frame': check_frame, 'noise': check_noise, 'tws_batch': check_tws_batch, 'track': check_track, 'events': check_events, 'illumination': check_illumination, 'clear': check_clear, 'brightness': check_brightness,
           'steps': check_steps, 'priority': check_priority, 'tws': check_tws, 'phase': check_phase, 'clamp': check_clamp, 'beam': check_beam, 'point': check_point, 'state': check_state, 'set': check_set, 'coast': check_coast, 'filter': check_filter}
 
 
@@ -1157,7 +1196,8 @@ MUST_BE_ONE = ('dispatch_rules', 'init_reaches_inactive', 'raised_event_handled_
 # precision. Rates are differences of positions tens of kilometres from the origin
 # divided by a 1/48 s step, so their rounding noise is the largest.
 LOOSE = {'range_rate': 0.5, 'velocity': 0.05, 'speed': 0.01, 'speed_rate': 0.01, 'pose': 2e-3,
-         'az': 1e-4, 'el': 1e-4, 'az_rate': 1e-4, 'el_rate': 1e-4, 'range_rel': 1e-4}
+         'az': 1e-4, 'el': 1e-4, 'az_rate': 1e-4, 'el_rate': 1e-4, 'range_rel': 1e-4,
+         'azimuth_error': 2e-3, 'elevation_error': 2e-3, 'range_error': 2e-3}
 
 
 def verdict(result):
