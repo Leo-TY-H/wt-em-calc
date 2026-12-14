@@ -354,6 +354,31 @@ Range gate: centre `+0x5548`, widths `+0x554c`, `+0x5550`; speed gate: centre
 
 (`signal+0x80`, `+0x84` are the range/Doppler coupling terms of the signal.)
 
+What the three numbers of a gate mean. The kernel receives, per channel, the triple
+{centre, `+0x554c` / `+0x5558`, `+0x5550` / `+0x555c`} at packet `+0x150` (range) and
+`+0x15c` (speed), and the angular size at `+0x168`. In the channel routine
+`14413cd70` (seeker port `radar_observation_gates.h`, whose field names are used
+here) they are the gate centre, a centre window and a width cap:
+
+- gate width = max(the signal's own gate `width`, min(width cap, the return's own
+  extent));
+- with a centre window > 0 the gate centre may move, inside centre +- window/2, onto
+  the return; with window 0 the centre stays where the action put it;
+- a signal whose gate `width` is 0 has no gate: the whole channel between minValue
+  and maxValue counts.
+
+So the action's `width` is the window in which the gate may be placed (acquisition:
+N019 2000 m around the designation; track: 0), and `widthRange` is the cap. In
+single-target track the files set width 0 with source activeTargetOfInterest: the
+range and speed gates sit on the filtered track with the signal's own width (N019
+PD track: 500 m and 24 m/s), and a return outside them has no gate overlap.
+
+Fleet values, 143 air-to-air track signals in the 64 radar files: speed gate width
+20 m/s (56 signals) or 24 m/s (53), 90 to 120 m/s (5), no Doppler channel at all (29,
+the pulse track signals); range gate width 500 m (61), 150 m (58), 250 m (19), 200 m
+(5); `mainBeamNotchWidth` 40 m/s on 70 of them, 30 on one, none on 72;
+`groundClutter` true on 73.
+
 Signal gate blocks (loader `14413d250`): range at `signal+0x28` (presents `+0x28`,
 minValue `+0x2c`, maxValue `+0x34`, width `+0x3c`), speed at `signal+0x4c` (presents
 `+0x4c`, minValue `+0x50`, maxValue `+0x58`, width `+0x60`).
@@ -539,6 +564,10 @@ machine back to search and switches the illumination machine off.
   (`track+4`, `track+8`) into the centre `+0x553c`, `+0x5540` (skipped while the cue
   byte `+0x5584` is set), and the type-0 track pattern keeps the beam on that centre.
   The cone query is centred there.
+- The gates are narrow in track (6.2). A bundle counts only while it is inside the
+  range gate and the speed gate around the filtered track; a bundle that has slowed
+  out of the speed gate no longer contributes on a Doppler signal. Signals without
+  a Doppler channel (the pulse track signals) have no speed gate.
 - A chaff bundle inside the cone and the gates adds to the same sum as the aircraft.
   The measured direction and range are the weighted centroid, and the reported id is
   the strongest return. If the centroid measurement passes the three rate tests the
