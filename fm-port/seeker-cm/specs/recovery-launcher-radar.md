@@ -256,8 +256,9 @@ pattern are selected; otherwise it only queues scanFinished.
      values), `p = frac(s + phase)`; the candidate is in sight when `p` (or `p + 1`)
      lies in the phase interval swept this tick (`1436bd840`). When the tick covers a
      whole frame every candidate is in sight once per entry (`1436bd4b0`). There is no
-     beam-width test at this stage; the antenna gain is applied in detection, at the
-     beam positions of the event's two phases.
+     beam-width test at this stage; the antenna gain is applied in detection, for the
+     beam direction that `1436a5e90` derives from the event's two phases, with the
+     owner's pose at both tick times.
    Each hit queues targetInSight (6) carrying the owner snapshot, the centre, the
    pattern index, the phases, range (wrapped by the signal's range ambiguity when
    negative), radial speed, the object id (-1 unless `singleTargetScan`) and the
@@ -398,19 +399,25 @@ use matches, in order, the ten keys of `difficulty_settings/sensor` in gameparam
 | `73`, `74` | sensorGroundMultipathEffect, sensorCompensateGroundMultipathEffect | multipath for other owners: `73` and not `74` | 0,0 / 1,1 / 1,0 |
 | `75` | sensorSideLobes | passed to the kernel | 0 / 1 / 1 |
 
-Kernel false -> targetNotDetected (8). Kernel true -> brightness test. With
-`N = I + S_min` (`S_min` = `trans+0x88`) and the signal's three `dynamicRange`
-constants (`signal+4` an upper clamp, `signal+8`, `signal+0xc`, all derived from
-`dynamicRange` [D0, D1] in `1436977b0`):
+Ground clutter mode. The kernel takes the sampled ground routine `144140320` only when
+packet byte `+0x170` is 1 (`144146516`); otherwise it runs the analytical pair
+`144144420` / `144144700`. Missile seekers set that byte (`14415677f`); action 2 leaves
+it **0**, so the aircraft radar always uses the analytical ground return. Packet
+`+0x171` = sensorSideLobes, `+0x172` = the multipath switch above, `+0x178` = the
+line-of-sight cache.
 
-    x = min(S / N * rangeMult^4 + 1, signal[+4])
-    b = (f(x) + 1) * signal[+0xc]
-    detected only if b > 1.5 * signal[+0xc] * (f(clutter term) + 1)
+Kernel false -> targetNotDetected (8). Kernel true -> brightness test, read from the
+instructions at `1436b969d..1436b9763`. With `S`, `C`, `I` the kernel's signal,
+clutter and interference sums, `S_min` = `trans+0x88`, and the signal's `dynamicRange`
+[D0, D1] (default [40, 3]) stored by the loader as `M = 10^(D0/10)` (`signal+4`),
+`e = D1/D0` (`+8`), `g = 1 / (10^(D1/10) - 1)` (`+0xc`):
 
-`f` is the two-argument power routine `146c6e9a0`; its second argument and the clutter
-argument were not traced here (the earlier document, on build 2.59.0.86, gives a
-log-compressed `S/N + 1` against `C/N + 1`). 1.5 = `146c7b50c`. Failure ->
-targetNotDetected.
+    q    = rangeMult^4 / (I + S_min)          (0 when the sum is 0)
+    b(x) = (min(x * q + 1, M)^e - 1) * g
+    detected  <=>  b(S) > 1.5 * b(C)
+
+(1.5 = `146c7b50c`; power routine `146c6e9a0`.) Without clutter `b(C)` is 0 and any
+positive signal passes. Failure -> targetNotDetected.
 
 ### 6.4 The detection record
 
@@ -659,6 +666,20 @@ targetDesignation, a short pattern), and the first targetDetected enters track
 (addTargetOfInterest, setLastTargetOfInterestActive, updateActiveTargetOfInterest).
 The arithmetic of the direction conversion was not transcribed.
 
+### 7.10 Display contacts and selection (summary)
+
+addTarget (0x10) appends a detection to the display contact list (`+0x7548` count,
+`+0x754c`, 0x38 bytes each); with its `targetsOfInterestFirst` flag only detections of
+tracked ids are added. Contacts and tracks share one pointer list (`+0x8350` count,
+`+0x8358`, at most 64, the oldest contact dropped first).
+
+updateActiveDetectedTarget (0x1c) keeps the selected id `+0x8558` while its entry is
+recent (`1436aa3c0`), passes the pilot's filter (`1436af0c0`), lies in the cue box
+(`1436c0410`) and inside the pattern coverage (`1436a5bb0`); otherwise it picks a new
+entry (`1436c0530`), queues activeDetectedTargetChange (12), and, when the entry is a
+track, makes it the active track. With nothing to pick, the selection and the active
+index are cleared. These routines were read at their call sites only.
+
 ## 8. Illumination and weapon channels
 
 State: `+0x5594` byte, `+0x5598` transmitter index (illuminating when `+0x5598 >= 0`
@@ -730,9 +751,9 @@ Not read to the end (addresses are the continuation targets):
 3. World query `1405f90e0`, zone query `1436bd190` and ECM path `1405fa4f0`: read
    only at the call sites. No fleet aircraft carries an `ecm` sensor, so jamming has
    no source in the 96-jet fleet; the path itself is not verified.
-4. The compression function and clutter argument of the brightness test (6.3) and
-   the kernel's clutter mode for the aircraft radar (sampled or analytical per
-   signal).
+4. The analytical ground routines `144144420` / `144144700` themselves (the seeker
+   work has them "ported and test-prepared separately"; they are the ones the
+   aircraft radar uses).
 5. The naming of the ten difficulty bytes (6.3) rests on order and use.
 6. Nothing was executed. Numerical identity needs the emulation oracles the seeker
    work uses.
