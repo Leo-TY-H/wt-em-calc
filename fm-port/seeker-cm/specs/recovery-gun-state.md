@@ -134,11 +134,39 @@ without a network. For the status refresh this fixes:
   `shootingCharge` is absent, so the loader's default −1 stays and the charge branch
   of admission is not taken.
 
-Still to trace before the command path is bound: the loader's store to `+4d8`
-(`141464277`), the producers of admission's `obstruction` scalar and its active list,
-the two `+642` writers (`1413ec9c0`, `1413ece40`, vtable slots `+18` and `+20`), and
-the owner inputs of admission in 2.61 terms (`owner+58` status byte, `owner+8c` kind,
-the `0x18020` and `0x18000` flag tests on `owner+94`).
+- `+4d8`: the loader stores 0xff (`141464270`) unless the mount lists
+  `bulletSetAvailiable` values; no countermeasure mount does.
+- `+3d0` (admission's obstruction pointer) is allocated only by `141448060` when the
+  definition has `launchTime > 0` and `animLaunchTime > 0`; no countermeasure
+  launcher has them, so it stays null and that test is skipped.
+- Admission reads its owner inputs as: `owner+94 & 0x18020` (not all set for an
+  aircraft, `0x8001`), `owner+58` compared with 1 (the unit simulated on this machine
+  has bits 1 and 2 set), `params+1a` (`isBulletBelt`), `params+1b` (0 for aircraft),
+  `params+4f8` (`shootingCharge`, −1), the group count `params+134 + 0xa0*group`.
+
+## 4a. The gate and the selector's inputs (weapon controller `141489de0`)
+
+Read from the instructions `14148be8a..14148bfab` and `14148c650..14148d5d1`:
+
+- for trigger 14 the mask is bit 0 = channel 0 newly set, bit 1 = channel 1 newly
+  set (`+80` clear then `+78`); `fire = pressed && (was == 0 || mask != 0)` and
+  `owner+f69 & 0x20` clear;
+- when it fires, the flare pass mask is `channel0_state & mask` and the chaff pass
+  mask is `mask & ~1` when channel 1's state is set, else 0 (`14148c67b..14148c6a1`,
+  `14148d4dc..14148d4f0`). This is `cm_countermeasure_effective_masks`;
+- the gun list is the trigger's own list (`[[owner+10c0]+338]`, array `+150`, count
+  `+158`); an empty list on the player's unit gives only the "no launchers" message;
+- the salvo is the signed byte `FM+3628`, taken when positive. Its pending source
+  `FM+4508` is written each input update by the controller from the shortcut byte
+  `147b6f0db` (`140d6fe12`), which the countermeasure actions do not set; it is
+  zeroed when the controller's weapon selector (`controller+cfe == 1`) holds a weapon
+  whose type is not 14. With no salvo the limit is 1 release per pass, or the gun's
+  `sizeSalvo` (2) when the gun is not `separate` and (`realisticGunnery` or
+  `[147bbde80]+35 == 1`).
+
+Open: what `[147bbde80]+35` is and its value in a session (it matters for the guns
+that are not `separate`: 14 of the 253 common mounts); the two `+642` writers
+(`1413ec9c0`, `1413ece40`, vtable slots `+18` and `+20`).
 
 ## 5. Status
 
