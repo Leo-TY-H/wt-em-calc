@@ -12,7 +12,7 @@ every .data global read, and the gun bytes the run changed. Calls are skipped (r
 unless their target is listed in EXECUTE, so the log shows what a port has to supply.
 
 Usage: gun_explore.py [--execute ADDR,ADDR...] [--set OBJ+OFF=HEXBYTES ...] [--ptr OBJ+OFF=OBJ ...]
-       [--gset ADDR=HEXBYTES ...] [--gptr ADDR=OBJ ...] [--trace ADDR,ADDR...] [--quiet]
+       [--gset ADDR=HEXBYTES ...] [--gptr ADDR=OBJ ...] [--trace ADDR,ADDR...] [--path FILE] [--quiet]
 Nothing here is a port or a comparison; the instructions remain the authority.
 """
 import struct
@@ -62,6 +62,8 @@ class Explore:
         self.wild = []
         self.tracing = False
         self.heap_used = 0
+        self.path = None
+        self.path_seen = set()
         for name, (base, size) in OBJECTS.items():
             self.m.mem_map(base, (size + 0xfff) & ~0xfff)
         self.m.mem_map(STOP & ~0xfff, 0x1000)
@@ -140,6 +142,9 @@ class Explore:
     def code(self, m, address, size, _):
         if not self.tracing or not self.in_traced(address):
             return
+        if self.path is not None and address not in self.path_seen:
+            self.path_seen.add(address)
+            self.path.append(address)
         ins = self.cache.get(address)
         if ins is None:
             ins = next(self.md.disasm(bytes(m.mem_read(address, size)), address))
@@ -253,6 +258,11 @@ def main():
         name, off = target.split('+')
         e.m.mem_write(OBJECTS[name][0] + int(off, 16), bytes.fromhex(data))
     before = e.image('gun')
+    path_file = None
+    for i, a_ in enumerate(args):
+        if a_ == '--path':  # write the executed instructions of the traced routines, in address order
+            path_file = args[i + 1]
+            e.path = []
     stack = [OBJECTS['arg5'][0], OBJECTS['registry'][0], struct.pack('<fI', step, 0), 0,
              struct.pack('<fI', time, 0), OBJECTS['seed'][0], 1, struct.pack('<fI', 1.0, 0)]
     error, rip = e.start(UPDATE, {'rcx': gun, 'rdx': OBJECTS['arg2'][0], 'r8': OBJECTS['arg3'][0], 'r9': OBJECTS['arg4'][0]}, stack)
@@ -273,6 +283,20 @@ def main():
         for name, items in by.items():
             print('reads %s (%d): %s' % (name, len(items), ' '.join(items)))
         print('globals read (%d): %s' % (len(e.globals), ' '.join('%x/%d' % k for k in sorted(e.globals))))
+    if path_file:
+        lines = []
+        counts = {}
+        for address in sorted(e.path):
+            c = e.im.chunk(address)
+            start = c[0] if c else 0
+            for lo, hi in e.traced:
+                if lo <= address < hi:
+                    start = lo
+            counts[start] = counts.get(start, 0) + 1
+            ins = next(e.md.disasm(bytes(e.m.mem_read(address, 16)), address))
+            lines.append('%x %x: %s %s' % (start, address, ins.mnemonic, ins.op_str))
+        open(path_file, 'w', encoding='utf-8', newline='\n').write('\n'.join(lines) + '\n')
+        print('executed instructions per routine: ' + ' '.join('%x:%d' % kv for kv in sorted(counts.items())))
     after = e.image('gun')
     changed = [i for i in range(len(after)) if after[i] != before[i]]
     runs = []

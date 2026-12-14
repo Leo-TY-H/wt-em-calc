@@ -174,3 +174,20 @@ branches are not a dispenser's. Two steps, both with tools that already exist he
 
 The command path of slice 1 keeps its checked components; its gun fields are copied
 from and to the image around each call.
+
+### Result of step 1 (2026-12-14)
+
+The exploration reaches the whole chain from the per-gun update to the dispatcher
+(`recovery-gun-state.md` section 4b). On the dispenser's path the game executes about
+1,200 distinct instructions before the record builder: 443 in the update `1413e34d0`,
+385 in the body `1413e6310`, 131 in the status refresh `14144ad90`, 36 in the send
+`140fccd30`, 71 in the packet copy `14102d3c0`, 17 in the gun's `+90`, 26 in the gate
+and 84 in the dispatcher (`tools/gun_explore.py --path` writes the listing).
+
+That is small enough to port by hand from the executed listing instead of extending
+the lowering tool to general integer code: each branch the dispenser does not take
+becomes a dependency return, and the port is compared with the emulated original on
+the gun, params and packet images over scripted sequences (several requests, both
+groups, exhausted stock, key timing). The record builder, the factory and the
+notification are the checked components; the shot routine's tail (reached through the
+notification) is explored and ported the same way.
