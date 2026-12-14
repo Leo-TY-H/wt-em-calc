@@ -151,3 +151,26 @@ core fixes them from the state the game itself gives a freshly loaded countermea
 gun on the player's own undamaged aircraft in a session without a network. Each value
 is traced to its producer, never assumed. Traced so far (constructor `1413ddf20` over
 `141447540`, status refresh `14144ad90`): see `recovery-gun-state.md` (in work).
+
+## 10. Method for the shot path (slice 2)
+
+The shot path is three nested game routines: the per-gun update `1413e34d0` (vtable
+slot `+130`, about 11.8 KB of code), its body `1413e6310` (6.3 KB) and the shot
+`1413e7ba0` (5.6 KB and more). They serve every weapon class, so most of their
+branches are not a dispenser's. Two steps, both with tools that already exist here:
+
+1. **Explore under emulation.** Run the game's own instructions for these routines
+   (Unicorn, as the comparisons do) on a gun image made by the game's own constructor
+   `1413ddf20`, with a pending request, and log every memory field read outside the
+   mapped objects and every call target. That gives the path a dispenser takes, the
+   owner and world fields it consumes, and the child calls, from the game itself
+   instead of from a reading of 175 KB of decompiled text.
+2. **Lower mechanically.** `tools/radar_observation_lift.py` already turns game
+   instructions into labelled C++ over a machine model (`radar_observation_machine.h`;
+   used for the radar ground kernel and the flat-ground terrain). The three routines
+   are lowered the same way; calls become services (the checked components where one
+   exists). The gun then lives in the core as the game's own byte image, and the
+   lowered code is compared with the emulated original on the same sequences.
+
+The command path of slice 1 keeps its checked components; its gun fields are copied
+from and to the image around each call.
