@@ -4,7 +4,7 @@ static wt_sensor::RadarGroundScratch scratch;
 static unsigned word(unsigned at){unsigned v;__builtin_memcpy(&v,input+at,4);return v;}
 extern "C" unsigned char* test_input(){return input;}
 extern "C" unsigned char* test_output(){return output;}
-extern "C" void test_evaluate(){using namespace wt_sensor;using namespace radar_lift;RadarGateProperties gates;__builtin_memcpy(&gates,input+336,108);unsigned char globals[352];__builtin_memcpy(globals,input+764,352);unsigned one=1,zero=0;__builtin_memcpy(globals+0x158,&one,4);__builtin_memcpy(globals+0x154,&one,4);
+extern "C" void test_evaluate(){using namespace wt_sensor;using namespace radar_lift;RadarGateProperties gates;__builtin_memcpy(&gates,input+336,108);unsigned char globals[352];__builtin_memcpy(globals,input+764,352);unsigned one=1,zero=0;__builtin_memcpy(globals+0x158,&one,4);__builtin_memcpy(globals+0x154,&one,4);__builtin_memcpy(globals+0x150,&one,4);
     Region regions[7]={{0x14808d900,globals,352,true},{0x148039ea0,reinterpret_cast<unsigned char*>(&zero),4,false}};
     for(unsigned j=0;j<5;++j)regions[2+j]={0x400000ull+j*0x1000ull,input+1116+j*96,96,false};
     RadarReturn result;__builtin_memcpy(&result,input+1596,52);unsigned long long instructions=0;auto status=radar_sampled_ground(input,gates,input+444,regions,7,word(1648)!=0,scratch,20000000,instructions,result);

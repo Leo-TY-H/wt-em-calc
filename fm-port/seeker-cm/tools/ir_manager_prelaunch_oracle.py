@@ -15,11 +15,12 @@ class IrPrelaunchOracle(IrWorldDesignationOracle):
   for a in self.services:self.map(a,b'\xc3')
   # Native relative jump table used by the prelaunch state switch.
   for ins in md.disasm(code,START):
-   if ins.mnemonic=='lea' and ins.op_str.startswith('rax, [rip'):
+   # Two tables: 18 entries through r8 at 14734c5d0 (14402bd0f) and 4 through rax at 14734c618.
+   if ins.mnemonic=='lea' and '[rip' in ins.op_str:
     for op in ins.operands:
      if op.type==cs.x86.X86_OP_MEM and op.mem.base==cs.x86.X86_REG_RIP:
       p=ins.address+ins.size+op.mem.disp
-      if self.pe.offset(p) is not None:self.map(p,self.pe.read(p,64))
+      if self.pe.offset(p) is not None and self.pe.offset(p+95) is not None:self.map(p,self.pe.read(p,96))
   self.m.hook_add(uc.UC_HOOK_CODE,self.service)
  def guard(self,m,a,size,_):
   if a in self.services or START<=a<END:return

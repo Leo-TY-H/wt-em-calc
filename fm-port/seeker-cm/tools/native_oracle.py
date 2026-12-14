@@ -52,6 +52,12 @@ class Oracle:
         m.reg_write(x.UC_X86_REG_RSP,sp+8);m.reg_write(x.UC_X86_REG_RIP,ret)
 
     def map(self,a,data):
+        # The operand scans in the component oracles map 16 bytes per rip-relative operand.
+        # Text keys and constant frames passed by address are longer ("additiveBulletMod",
+        # the identity frame at 1472a91f4), so a 16-byte image of file data is widened to the
+        # game's own next bytes instead of leaving zeros after it.
+        if len(data)==16 and self.pe.offset(a) is not None and self.pe.offset(a+63) is not None and bytes(data)==self.pe.read(a,16):
+            data=self.pe.read(a,64)
         for page in range(a&~4095,((a+len(data)-1)&~4095)+1,4096):
             if page not in self.pages: self.m.mem_map(page,4096); self.pages.add(page)
         self.m.mem_write(a,data)

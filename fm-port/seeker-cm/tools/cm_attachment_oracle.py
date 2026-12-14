@@ -22,6 +22,9 @@ class CmAttachmentOracle(Oracle):
     for op in ins.operands:
      if op.type==cs.x86.X86_OP_MEM and op.mem.base==cs.x86.X86_REG_RIP:
       addr=ins.address+ins.size+op.mem.disp;n=max(16,op.size);self.map(addr,self.pe.read(addr,n) if self.pe.offset(addr) is not None else bytes(n))
+  # The launch provider passes the 48-byte identity frame at 1472a91f4 by address (lea at
+  # 14143618e); the operand scan above maps only its first 16 bytes, so map all of it.
+  self.map(0x1472a91f4,self.pe.read(0x1472a91f4,48))
   for a in SERVICES:self.map(a,b'\xc3');self.m.hook_add(uc.UC_HOOK_CODE,self.service,begin=a,end=a)
   for a in (0x141449eb5,0x141449f72):self.m.hook_add(uc.UC_HOOK_CODE,self.time_event,begin=a,end=a)
  def guard(self,m,address,size,_):

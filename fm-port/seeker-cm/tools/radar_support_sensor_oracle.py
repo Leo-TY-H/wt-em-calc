@@ -15,6 +15,9 @@ class RadarSensorOracle(RadarFrameOracle):
     for op in ins.operands:
      if op.type==cs.x86.X86_OP_MEM and op.mem.base==cs.x86.X86_REG_RIP:
       at=ins.address+ins.size+op.mem.disp;n=max(16,op.size);self.map(at,self.pe.read(at,n) if self.pe.offset(at) is not None else bytes(n))
+  # evaluate() places its property, row, context and result pages at base+0x20000..0x2a000,
+  # above the 0x20000 bytes the base oracle maps.
+  self.map(self.base+0x20000,bytes(0x10000))
   self.map(GETTER,b'\xc3');self.m.hook_add(uc.UC_HOOK_CODE,self.getter,begin=GETTER,end=GETTER)
  def guard(self,m,a,size,_):
   if a==GETTER or any(lo<=a<hi for lo,hi in RANGES.items()):return

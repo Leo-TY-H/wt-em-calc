@@ -51,7 +51,9 @@ template<class Math> inline bool cm_launch_velocity_with_math(const CmLaunchVelo
         const float* quaternion,float factor,unsigned source_seed,unsigned& shared_seed,
         const float* table,bool fused,float* velocity,Math& math){
     float x=quaternion[0],y=quaternion[1],z=quaternion[2],w=quaternion[3];
-    float z2=z+z,xz2=x*z2,w2=2.f*w,yw2=y*w2,xw2=x*w2,zw2=w2*z;
+    //The world-to-local half uses the constant -2 at 143c40407 (the inverse rotation);
+    //the local-to-world tail below doubles with +2.
+    float z2=z+z,xz2=x*z2,w2=-2.f*w,yw2=y*w2,xw2=x*w2,zw2=w2*z;
     float ww=w*w,base=(ww+ww)+-1.f;
     float zz=z*z,mzz=(zz+zz)+base,y2=y+y,yx2=y2*x;
     float yy=y*y,myy=(yy+yy)+base,xx=x*x,mxx=(xx+xx)+base,zy2=z2*y;

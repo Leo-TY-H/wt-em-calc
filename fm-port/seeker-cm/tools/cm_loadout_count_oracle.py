@@ -27,5 +27,12 @@ class CmLoadoutCountOracle(Oracle):
   except uc.UcError as exc:
    if exc.errno!=uc.UC_ERR_EXCEPTION:raise
    return struct.pack('<IiII',2,remaining,initial,count)
-  if self.m.reg_read(x.UC_X86_REG_RIP)!=END:raise ValueError('Count instruction ceiling')
+  rip=self.m.reg_read(x.UC_X86_REG_RIP)
+  if rip!=END:
+   # Unicorn 2.1 stops on the faulting IDIV without raising. Accept that stop only at one of the
+   # slice's three IDIVs and only when its operands really fault (zero divisor or INT_MIN/-1).
+   divisor={0x141466bf3:cartridge,0x141466c13:replicas,0x141466c25:cartridge}.get(rip)
+   dividend=struct.unpack('<q',struct.pack('<II',self.m.reg_read(x.UC_X86_REG_EAX),self.m.reg_read(x.UC_X86_REG_EDX)))[0]
+   if divisor is None or not(divisor==0 or (divisor==-1 and dividend==-0x80000000)):raise ValueError('Count instruction ceiling')
+   return struct.pack('<IiII',2,remaining,initial,count)
   return struct.pack('<II',0,self.m.reg_read(x.UC_X86_REG_ESI))+bytes(self.m.mem_read(group+0x80,8))

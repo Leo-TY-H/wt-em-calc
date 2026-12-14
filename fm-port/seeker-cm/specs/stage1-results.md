@@ -1,28 +1,34 @@
 # Stage 1 batch: the draft against the game
 
-One batch of every component comparison in `tools/*_validate.py`, run on 2026-12-14 on the
-draft as imported (branch `seeker-cm-recovery`). Each comparison executes the game's own
-instructions (`aces.exe` 2.61.0.69, Unicorn) on a seeded set of cases, then builds the draft
-natively (WSL g++ 11.4) and to WebAssembly (clang) and compares byte for byte in the native
-build, Node and Chromium. Runner: `tools/stage1_run.py`; inputs: `tools/stage1_setup.py`.
+Every component comparison in `tools/*_validate.py`, run on 2026-12-14 (branch
+`seeker-cm-recovery`). Each comparison executes the game's own instructions (`aces.exe`
+2.61.0.69, Unicorn) on a seeded set of cases, then builds the draft natively (WSL g++ 11.4)
+and to WebAssembly (clang) and compares byte for byte in the native build, Node and Chromium.
+Runner: `tools/stage1_run.py`; inputs: `tools/stage1_setup.py`.
 
-Result: **61 pass, 11 fail, 2 skipped** of 74.
+First run of the draft as imported: 61 pass, 11 fail, 2 skipped. After the fixes below, one
+clean run of everything: **72 pass, 0 fail, 2 skipped** of 74.
+
+Three of the eleven failures were errors in the draft (all floating-point operation order or
+sign) and eight were faults in the comparisons themselves. One of those eight is general: the
+comparisons mapped only 16 bytes of each game constant the code refers to, so longer text keys
+and constant frames were cut. `tools/native_oracle.py` now maps the following bytes too.
 
 | Comparison | Cases | Result | Before this batch | Note |
 | --- | --- | --- | --- | --- |
-| `cm_attachment` | 712 | fail | never run | draft differs from the game in 171 of 712 cases |
-| `cm_factory_launch` | 768 | fail | never run | draft differs in 384 of 768 cases (one field) |
-| `cm_loadout_count` |  | fail | never run | harness: the game routine does not reach its end address |
-| `cm_loadout_groups` | 192 | fail | never run | draft differs in 10 of 192 cases |
-| `ir_manager_prelaunch` |  | fail | never run | harness: game code leaves the mapped range (0x14734c5d0) |
-| `ir_manager` | 384 | fail | never run | draft differs in 307 of 384 cases |
-| `radar_manager_parent` |  | fail | never run | harness: case builder packs the wrong number of values |
-| `radar_observation_aggregate` | 288 | fail | never run | last-digit differences in 36 of 288 cases |
-| `radar_observation_sampled` |  | fail | never run | harness: game code calls an unmapped profiling routine after 2 cases |
-| `radar_observation_source` | 256 | fail | never run | last-digit difference in one value, 77 of 256 cases |
-| `radar_support_sensor` |  | fail | never run | harness: write to unmapped memory |
-| `fm_export` |  | skipped | never run | needs the flight-model source tree; run with the Fly it live thread |
-| `fm_refresh` |  | skipped | never run | needs the flight-model source tree; run with the Fly it live thread |
+| `fm_export` |  | skipped | never run | needs the flight-model source tree; runs with the Fly it live thread |
+| `fm_refresh` |  | skipped | never run | needs the flight-model source tree; runs with the Fly it live thread |
+| `cm_attachment` | 712 | pass | never run | test fixed: the game identity frame at 1472a91f4 was mapped 16 bytes short |
+| `cm_factory_launch` | 768 | pass | never run | draft fixed: the world-to-local half of the launch velocity doubles with -2 (143c40407) |
+| `cm_loadout_count` | 512 | pass | never run | test fixed: a faulting division stops the emulator without an error; now recognised at the three divisions |
+| `cm_loadout_groups` | 192 | pass | never run | test fixed: text keys longer than 15 characters were cut; bulletSetAvailiable now varied on its own |
+| `ir_manager_prelaunch` | 256 | pass | never run | test fixed: the 18-entry jump table at 14734c5d0 was not mapped |
+| `ir_manager` | 384 | pass | never run | test fixed: the supplied seeker result wrote all eight report rows, the game writes the counted ones |
+| `radar_manager_parent` | 256 | pass | never run | test fixed: a packing call in the case builder |
+| `radar_observation_aggregate` | 288 | pass | never run | draft fixed: lane sum order, deviation scaled before its coefficient, determinant order (144146021..14414630b) |
+| `radar_observation_sampled` | 96 | pass | never run | test fixed: the second profiler token (14808da50) reads as registered |
+| `radar_observation_source` | 256 | pass | never run | draft fixed: one product frame*weight feeds both angular sums (14413f4c7) |
+| `radar_support_sensor` | 512 | pass | never run | test fixed: the pages the test writes to were not mapped |
 | `aircraft_auxiliary` | 384 | pass | never run |  |
 | `aircraft_max` | 1024 | pass | never run |  |
 | `aircraft_source` | 512 | pass | never run |  |

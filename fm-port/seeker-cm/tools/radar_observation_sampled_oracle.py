@@ -25,7 +25,7 @@ class RadarSampledOracle(RadarGateOracle):
   return super().guard(m,address,size,_)
  def evaluate(self,f):
   if len(f)!=1656:raise ValueError('Sampled ground wire')
-  props,gates,query,result=(self.base+n for n in (0x1000,0x2000,0x3000,0x4000));self.m.mem_write(props,f[:336]);self.m.mem_write(gates,f[336:444]);self.m.mem_write(query,f[444:764]);self.write(query+0x100,'<QQ',props,gates);self.map(0x14808d900,f[764:1116]);self.map(0x14808da54,struct.pack('<II',1,1));self.map(0x148039ea0,bytes(4))
+  props,gates,query,result=(self.base+n for n in (0x1000,0x2000,0x3000,0x4000));self.m.mem_write(props,f[:336]);self.m.mem_write(gates,f[336:444]);self.m.mem_write(query,f[444:764]);self.write(query+0x100,'<QQ',props,gates);self.map(0x14808d900,f[764:1116]);self.map(0x14808da50,struct.pack('<III',1,1,1));self.map(0x148039ea0,bytes(4))
   for j in range(5):self.map(0x400000+j*0x1000,f[1116+j*96:1212+j*96])
   self.m.mem_write(result-16,b'\xa5'*84);self.m.mem_write(result,f[1596:1648]);self.fused=bool(struct.unpack_from('<I',f,1648)[0]);self.m.mem_write(self.sp-0x2000,bytes(0x2100));self.write(self.sp,'<Q',self.stop)
   for name in ['RAX','RBX','RBP','RSI','RDI','R8','R9','R10','R11','R12','R13','R14','R15']:self.m.reg_write(getattr(x,'UC_X86_REG_'+name),0)

@@ -89,7 +89,7 @@ template<class Services> inline RadarReturnStatus radar_observe_return(const uns
         if(status==RadarGateStatus::rejected){output=out;return RadarReturnStatus::rejected;}
         float weight=strength*response.gain;out.values[0]=out.values[0]+weight;out.values[1]=base*response.reference_gain+out.values[1];out.values[2]=smax(old_frame[2],frame[2])*weight+out.values[2];
         for(unsigned axis=0;axis<3;++axis)out.values[3+axis]=signature[1+axis]*weight+out.values[3+axis];
-        out.values[6]=(frame[12]*weight)*signature[10]+out.values[6];out.values[7]=(signature[9]*frame[12])*weight+out.values[7];
+        float beam_weight=frame[12]*weight;out.values[6]=beam_weight*signature[10]+out.values[6];out.values[7]=signature[9]*beam_weight+out.values[7];
         out.values[8]=response.distance*weight+out.values[8];out.values[9]=signal.distance.width*weight+out.values[9];out.values[10]=response.doppler*weight+out.values[10];out.values[11]=signal.doppler.width*weight+out.values[11];
         if(strongest<weight){__builtin_memcpy(&out.source_tag,raw.bytes+56,4);strongest=weight;}
     }

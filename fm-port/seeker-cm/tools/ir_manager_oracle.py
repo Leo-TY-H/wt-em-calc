@@ -35,7 +35,10 @@ class IrManagerOracle(Oracle):
    self.trace(bytes(raw)+field(0x28,44)+field(0x30,44)+scalar('R8')+bytes(designation)+bytes(m.mem_read(sp+0x38,1))+bytes(m.mem_read(sp+0x40,1))+bytes(m.mem_read(sp+0x48,4))+field(0x50,1))
    next=bytearray(f[1556:1660]);next[:8]=struct.pack('<Q',self.base+0x2000);m.mem_write(state,bytes(next))
    for offset,data in ((0x58,f[1780:1781]),(0x60,f[1660:1668]),(0x68,f[1668:1680]),(0x70,f[1692:1696]),(0x78,f[1708:1709]),(0x88,f[1696:1708]),(0x50,f[1784:1785])):m.mem_write(self.ptr(sp+offset),data)
-   reports=self.ptr(sp+0x80);m.mem_write(reports,f[1712:1716]+f[1716:1780])
+   # The reports pointer is state+0x80 itself (lea r12,[rsi+0x80] at 14402e35e). The game's seeker
+   # stores the count and that many 8-byte rows there and leaves the later rows as they were, so the
+   # supplied seeker result does the same instead of writing all eight rows.
+   reports=self.ptr(sp+0x80);rows=min(struct.unpack_from('<I',f,1712)[0],8);m.mem_write(reports,f[1712:1716]+f[1716:1716+8*rows])
   elif kind==2:
    self.trace(scalar('XMM1')+scalar('XMM2')+field(0x28,16)+bytes(m.mem_read(r('R9'),12))+field(0x30,8)+bytes(m.mem_read(sp+0x38,4))+bytes(m.mem_read(sp+0x40,4)))
    m.mem_write(self.ptr(sp+0x48),f[1804:1805]);m.mem_write(self.ptr(sp+0x50),f[1796:1804]);m.mem_write(self.ptr(sp+0x58),f[1788:1796])

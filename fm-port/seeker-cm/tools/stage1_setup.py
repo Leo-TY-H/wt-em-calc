@@ -19,7 +19,7 @@ PRIOR = Path(args[0]) if args and Path(args[0]).is_dir() else Path(r'C:\Users\gu
 EXTRA = args[1:] if args and Path(args[0]).is_dir() else args
 
 ALLOW = [
-    'cm-catalogue.json.gz', 'cm-emitter-inputs.json.gz',
+    'cm-catalogue.json.gz', 'cm-emitter-inputs.json.gz', 'ir-world-aircraft-inputs.json.gz',
     'cm-emitter-real-nodes-audit.json',
     'cm-motors.bin', 'cm-motors.json', 'cm-properties.bin', 'cm-properties.json',
     'fm-input-audit.json', 'installed-assets.json', 'installed-index.json.gz',

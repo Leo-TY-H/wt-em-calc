@@ -36,7 +36,7 @@ def main():
    at=32+j*32;struct.pack_into('<I4i',f,at,(n+j)%4,*[rng.randrange(-1,5) for _ in range(4)])
   for j in range(8):
    at=288+j*48;flags=(2 if (j+n)%7 else 0)|(4 if (j+n)%9==0 else 0)|(8 if (j+n)%2 else 0)|(1 if (j+n)%11==0 else 0)|(16 if (j+n)%13==0 else 0)|(32 if (j+n)%5==0 else 0)
-   struct.pack_into('<2I4iI',f,at,(j+n)%3,flags,-1 if (j+n)%7 else 0,(0,30,60,120,320)[(n+j)%5],(-1,1,2,3)[(n+j)%4],(1,2,4)[(n+j)%3],rng.randrange(16))
+   struct.pack_into('<2I4iI',f,at,(j+n)%3,flags,(-1,-1,0,-1,-1,2)[(j+n//2)%6],(0,30,60,120,320)[(n+j)%5],(-1,1,2,3)[(n+j)%4],(1,2,4)[(n+j)%3],rng.randrange(16))
   rows=oracle.evaluate(*decoded(f));reads.update(oracle.reads);result=bytearray(160);struct.pack_into('<II',result,0,0,len(rows))
   for j,row in enumerate(rows):name=0 if not row['modification'] else int(row['modification'][-1])+1;struct.pack_into('<Iiii',result,16+j*16,name,row['cartridges'],row['common_divisor'],row['ratio'])
   fixtures.extend(f);answers.extend(result)

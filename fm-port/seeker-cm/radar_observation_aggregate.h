@@ -67,15 +67,18 @@ template<class Services> inline RadarReturnStatus radar_aggregate_returns(unsign
         for(unsigned j=0;j<grouped;++j){const auto& s=samples[j];float v[5]={s.direction[0],s.direction[1],s.direction[2],s.range,s.closure};
             for(unsigned axis=0;axis<5;++axis)lanes[axis][j&3]=lanes[axis][j&3]+magnitude(v[axis]-s.weight*means[axis]);
         }
-        if(grouped)for(unsigned axis=0;axis<5;++axis)deviations[axis]=((lanes[axis][3]+lanes[axis][1])+lanes[axis][2])+lanes[axis][0];
+        if(grouped)for(unsigned axis=0;axis<5;++axis)deviations[axis]=(lanes[axis][3]+lanes[axis][1])+(lanes[axis][2]+lanes[axis][0]);
         for(unsigned j=grouped;j<count;++j){const auto& s=samples[j];float v[5]={s.direction[0],s.direction[1],s.direction[2],s.range,s.closure};
             for(unsigned axis=0;axis<5;++axis)deviations[axis]=deviations[axis]+magnitude(v[axis]-s.weight*means[axis]);
         }
         float a=receiver[0],b=receiver[1],c=receiver[2],d=receiver[3],e=receiver[4],f=receiver[5],g=receiver[6],h=receiver[7],i=receiver[8];
         float ea=e*a,fb=f*b,cd=c*d,db=d*b,fa=f*a,ec=e*c;
-        float determinant=1.f/(((cd*h+fb*g)+ea*i)-((ec*g+db*i)+h*fa));
-        float dy=magnitude(((((g*b-h*a)*deviations[2])*inverse+((c*h-b*i)*deviations[0])*inverse)+((i*a-c*g)*deviations[1])*inverse)*determinant);
-        float dz=magnitude(((((ea-db)*deviations[2])*inverse+((fb-ec)*deviations[0])*inverse)+((cd-fa)*deviations[1])*inverse)*determinant);
+        //14414616f..14414630b: each deviation is scaled by the inverse before its coefficient, and
+        //both determinant halves add their last two products first.
+        float determinant=1.f/((cd*h+(fb*g+ea*i))-(ec*g+(db*i+h*fa)));
+        float scaled[3]={deviations[0]*inverse,deviations[1]*inverse,deviations[2]*inverse};
+        float dy=magnitude((((g*b-h*a)*scaled[2]+(c*h-b*i)*scaled[0])+(i*a-c*g)*scaled[1])*determinant);
+        float dz=magnitude((((ea-db)*scaled[2]+(fb-ec)*scaled[0])+(cd-fa)*scaled[1])*determinant);
         out.angular_width[0]=(dz+dz)+out.angular_width[0];out.angular_width[1]=(dy+dy)+out.angular_width[1];
         out.range_width=deviations[3]*inverse+out.range_width;out.closure_width=deviations[4]*inverse+out.closure_width;
     }
