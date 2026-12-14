@@ -12,11 +12,12 @@ every .data global read, and the gun bytes the run changed. Calls are skipped (r
 unless their target is listed in EXECUTE, so the log shows what a port has to supply.
 
 Usage: gun_explore.py [--execute ADDR,ADDR...] [--set OBJ+OFF=HEXBYTES ...] [--ptr OBJ+OFF=OBJ ...]
-       [--gset ADDR=HEXBYTES ...] [--gptr ADDR=OBJ ...] [--trace ADDR,ADDR...] [--path FILE] [--cover FILE] [--quiet]
+       [--gset ADDR=HEXBYTES ...] [--gptr ADDR=OBJ ...] [--trace ADDR,ADDR...] [--path FILE] [--cover FILE] [--dump DIR] [--quiet]
 Nothing here is a port or a comparison; the instructions remain the authority.
 """
 import struct
 import sys
+from pathlib import Path
 
 import capstone as cs
 import unicorn as uc
@@ -66,6 +67,7 @@ class Explore:
         self.path = None
         self.last_branch = None
         self.branches = {}
+        self.initial = {}
         self.path_seen = set()
         for name, (base, size) in OBJECTS.items():
             self.m.mem_map(base, (size + 0xfff) & ~0xfff)
@@ -89,6 +91,7 @@ class Explore:
                     if chunk:
                         data[off:off + len(chunk)] = chunk
                 m.mem_write(page, bytes(data))
+                self.initial[page] = bytes(data)
             return True
         self.wild.append((m.reg_read(x.UC_X86_REG_RIP), address, size, access))
         return False
@@ -177,7 +180,7 @@ class Explore:
             m.reg_write(x.UC_X86_REG_RIP, address + ins.size)
 
     # -- runs
-    def start(self, entry, registers, stack_args=(), count=3000000):
+    def start(self, entry, registers, stack_args=(), count=3000000, prepared=None):
         base, size = OBJECTS['stack']
         sp = base + size - 0x2000
         self.m.mem_write(sp, struct.pack('<Q', STOP))
@@ -187,6 +190,8 @@ class Explore:
             self.m.reg_write(getattr(x, 'UC_X86_REG_' + name.upper()), value)
         self.m.reg_write(x.UC_X86_REG_RSP, sp)
         self.m.reg_write(x.UC_X86_REG_MXCSR, 0x1f80)
+        if prepared is not None:
+            prepared()
         try:
             self.m.emu_start(entry, STOP, count=count)
             error = None
@@ -266,6 +271,17 @@ def main():
         target, data = s.split('=')
         name, off = target.split('+')
         e.m.mem_write(OBJECTS[name][0] + int(off, 16), bytes.fromhex(data))
+    dump = None
+    for i, a_ in enumerate(args):
+        if a_ == '--dump':  # write start and final memory for tools/gun_lowered_check
+            dump = Path(args[i + 1])
+            dump.mkdir(parents=True, exist_ok=True)
+    start_objects = {}
+
+    def snapshot():
+        for page in list(e.initial):  # presets were stored after the page was first mapped
+            e.initial[page] = bytes(e.m.mem_read(page, 0x1000))
+        start_objects.update({name: e.image(name) for name in OBJECTS})
     before = e.image('gun')
     path_file = None
     for i, a_ in enumerate(args):
@@ -274,7 +290,7 @@ def main():
             e.path = []
     stack = [OBJECTS['arg5'][0], OBJECTS['registry'][0], struct.pack('<fI', step, 0), 0,
              struct.pack('<fI', time, 0), OBJECTS['seed'][0], 1, struct.pack('<fI', 1.0, 0)]
-    error, rip = e.start(UPDATE, {'rcx': gun, 'rdx': OBJECTS['arg2'][0], 'r8': OBJECTS['arg3'][0], 'r9': OBJECTS['arg4'][0]}, stack)
+    error, rip = e.start(UPDATE, {'rcx': gun, 'rdx': OBJECTS['arg2'][0], 'r8': OBJECTS['arg3'][0], 'r9': OBJECTS['arg4'][0]}, stack, prepared=snapshot)
     print('update: error %s, stopped at %x (%s)' % (error, rip, 'returned' if rip == STOP else 'inside'))
     for rip_, address, size, access in e.wild[:6]:
         print('  wild access at %x: address %x size %d' % (rip_, address, size))
@@ -320,6 +336,20 @@ def main():
             lines.append('%x %x: %s %s' % (start, address, ins.mnemonic, ins.op_str))
         open(path_file, 'w', encoding='utf-8', newline='\n').write('\n'.join(lines) + '\n')
         print('executed instructions per routine: ' + ' '.join('%x:%d' % kv for kv in sorted(counts.items())))
+    if dump:
+        def pack(regions):
+            out = bytearray(struct.pack('<I', len(regions)))
+            for base, data, writable in regions:
+                out += struct.pack('<QQI', base, len(data), writable) + data
+            return bytes(out)
+        data_pages = sorted(p_ for p_ in e.initial if e.im.section(p_) != '.text')
+        sp = OBJECTS['stack'][0] + OBJECTS['stack'][1] - 0x2000
+        regions = [(OBJECTS[n][0], start_objects[n], 1) for n in OBJECTS] + [(p_, e.initial[p_], 1) for p_ in data_pages]
+        (dump / 'start.bin').write_bytes(struct.pack('<5Q', gun, OBJECTS['arg2'][0], OBJECTS['arg3'][0], OBJECTS['arg4'][0], sp) + pack(regions))
+        final = [(OBJECTS[n][0], e.image(n), 1) for n in OBJECTS] + [(p_, bytes(e.m.mem_read(p_, 0x1000)), 1) for p_ in data_pages]
+        (dump / 'final_original.bin').write_bytes(pack(final))
+        (dump / 'calls_original.txt').write_text(''.join('%x %x\n' % (s, t_ or 0) for s, t_, run in e.calls if run is False or isinstance(run, str)))
+        print('dump: %d regions, %d image pages, error %s' % (len(regions), len(data_pages), error))
     after = e.image('gun')
     changed = [i for i in range(len(after)) if after[i] != before[i]]
     runs = []

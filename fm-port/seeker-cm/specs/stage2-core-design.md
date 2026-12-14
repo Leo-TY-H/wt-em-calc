@@ -192,3 +192,36 @@ the gun, params and packet images over scripted sequences (several requests, bot
 groups, exhausted stock, key timing). The record builder, the factory and the
 notification are the checked components; the shot routine's tail (reached through the
 notification) is explored and ported the same way.
+
+### Result of step 2 (2026-12-14): the routines are lowered and equal the original
+
+The executed path was small enough to port by hand, but the existing lowering class
+turned out to need only a thin extension, so the routines are translated by machine
+after all and whole, every branch included. `tools/gun_lift.py` lowers 14 routines
+(7,879 instructions) to `core/gun_lowered.cpp` (generated, not kept in git) over
+`core/gun_machine.h`:
+
+`1413e34d0` update, `1413e6310` body, `1413e7ba0` shot, `14144ad90` status refresh,
+`14144b210`, `1413de930`, `1413e1f50`, `140fccd30` send, `14102d3c0` packet, `1413dee60`
+gun `+90`, `141448850` gate, `1414377e0` dispatcher, `141000670` owner `+408`,
+`141448a10` gun `+98`.
+
+- Calls that leave the set are `service(m, target, site)`; calls through a register or
+  a vtable slot run a lowered routine when the target is one, with the game's own
+  return address on the stack. Jumps out of a routine are tail calls; the one jump
+  table (`141000701`, four cases) is resolved.
+- Locked operations are the plain ones (one thread runs the core). Four instructions
+  are not modelled and stop the run if reached: the thread-local reads at `1413e7d70`,
+  `1413e7d91`, `141448984` and `141448a38` (static-initialisation guards).
+- **Comparison.** `tools/gun_lowered_batch.py` runs each scenario twice from the same
+  start memory: the game's instructions in Unicorn (`gun_explore.py --dump`) and the
+  lowered C++ (`core/gun_lowered_check.cpp`), with services answering 0 in both. Every
+  memory region (objects, stack, the image pages touched) and the list of service calls
+  must be identical. Seven scenarios, all equal: release, idle gun, empty stock,
+  request not yet due, disabled gun, second group, and the direct shot path with
+  `syncGunRocketLaunch` off; the last two stop at the same instruction in both runs.
+
+What is left of slice 2 is the services: the record builder, the attachment getter,
+the factory and the notification are checked components to bind at their call sites;
+each remaining target is either bound, shown to have no effect on the modelled state,
+or left as a dependency stop.

@@ -1,0 +1,260 @@
+"""Mechanically lower the countermeasure gun's shot path to labelled C++.
+
+Stage 2, slice 2 (specs/stage2-core-design.md section 10). The routines listed in FUNCTIONS
+are translated instruction by instruction with the existing lowering class
+(radar_observation_lift.Lower), extended here for general integer code:
+
+  - every call that is not to another lowered routine becomes `service(m, target, site)`,
+    direct or through a register or a vtable slot; the core decides what a target is;
+  - a jump out of the routine is a tail call; a jump through a register is resolved against
+    the routine's own jump table when one is found, else it is a tail call;
+  - an instruction the model does not cover is not an error at generation time: it becomes
+    a dependency stop at run time (`m.failed`), and is listed in the report.
+
+Usage: gun_lift.py REFERENCE_REPO ACES_EXE [OUT.cpp]
+Writes fm-port/seeker-cm/core/gun_lowered.cpp by default and prints a report.
+"""
+import hashlib
+import json
+import struct
+import sys
+from pathlib import Path
+
+import capstone as cs
+
+from common import ROOT, current_pe
+from radar_observation_lift import Lower, REGISTERS
+
+FUNCTIONS = {
+    0x1413e34d0: 'gun_update', 0x1413e6310: 'gun_update_body', 0x1413e7ba0: 'gun_shot',
+    0x14144ad90: 'gun_status_refresh', 0x14144b210: 'gun_pylon_ready', 0x1413de930: 'gun_can_fire',
+    0x140fccd30: 'owner_send_launch', 0x14102d3c0: 'owner_launch_packet', 0x1413dee60: 'gun_create',
+    0x141448850: 'gun_create_gate', 0x1414377e0: 'launch_dispatch', 0x141000670: 'owner_accept_launch',
+    0x141448a10: 'gun_build_projectile', 0x1413e1f50: 'gun_refresh_disabled',
+}
+SIGN = {'js': 'm.sign', 'jns': '!m.sign'}
+
+
+class GunLower(Lower):
+    def __init__(self, pe):
+        super().__init__(pe, FUNCTIONS, {}, 'core/gun_machine.h', 'gun_lift')
+        self.unsupported = []
+        self.services = set()
+        self.tables = {}
+        self.bounds = {}
+
+    def address(self, ins, op):
+        mem = op.mem
+        if mem.base == cs.x86.X86_REG_RIP and ins.mnemonic == 'lea':
+            address = ins.address + ins.size + mem.disp
+            section = next((s for s in self.pe.sections if s['va'] <= address < s['va'] + max(s['size'], s['virtual_size'])), None)
+            if section and section['name'] == '.rdata':
+                # an address taken of immutable data: keep the bytes that follow it available
+                size = min(64, section['va'] + section['size'] - address)
+                if size > 0:
+                    self.constants[(address, size)] = self.pe.read(address, size)
+            elif section and section['name'] == '.data':
+                self.globals[hex(address)] = max(8, self.globals.get(hex(address), 0))
+        return super().address(ins, op)
+
+    def stop(self, ins, why):
+        self.unsupported.append('%x %s %s (%s)' % (ins.address, ins.mnemonic, ins.op_str, why))
+        return 'm.failed=true;return false; // not modelled: %s' % why.replace('\n', ' ')
+
+    def emit(self, ins):
+        k = ins.mnemonic
+        o = ins.operands
+        site = self.integer(ins.address)
+        try:
+            get = lambda i: self.scalar(ins, o[i])
+            vec = lambda i: self.vector(ins, o[i])
+            put = lambda v: self.store(ins, o[0], v)
+            if k == 'nop':
+                return ''
+            if any(op.type == cs.x86.X86_OP_MEM and op.mem.segment for op in o):
+                return self.stop(ins, 'segment')
+            if k.startswith('lock '):
+                # one thread runs the core, so a locked operation is the plain one
+                k = k[5:]
+            elif ins.prefix[0]:
+                return self.stop(ins, 'prefix')
+            if k == 'cmpxchg':
+                return ('{U64 old=' + get(0) + f',expected=m.reg(0,{o[0].size},0);m.compare(expected,old,{o[0].size});'
+                        + 'if(m.zero){' + self.store(ins, o[0], get(1)) + '}else{' + f'm.reg(0,{o[0].size},0,old);' + '}}')
+            if k == 'xchg':
+                return '{U64 a=' + get(0) + ',b=' + get(1) + ';' + self.store(ins, o[0], 'b') + self.store(ins, o[1], 'a') + '}'
+            if k == 'bt':
+                return 'm.carry=((' + get(0) + '>>(' + get(1) + f'&{o[0].size * 8 - 1}ull))&1)!=0;'
+            if k in ('add', 'sub', 'inc', 'dec', 'and', 'or', 'xor') and ins.mnemonic.startswith('lock '):
+                class Plain:  # reuse the base translation under the plain mnemonic
+                    pass
+                plain = Plain(); plain.mnemonic = k; plain.operands = o; plain.address = ins.address; plain.size = ins.size
+                plain.op_str = ins.op_str; plain.reg_name = ins.reg_name; plain.prefix = [0, 0, 0, 0]
+                return super().emit(plain)
+            if k in SIGN:
+                return f'if({SIGN[k]})goto L{o[0].imm:x};'
+            if k in ('sets', 'setns'):
+                return put('(' + SIGN['j' + k[3:]] + ')')
+            if k in ('cmovs', 'cmovns'):
+                return '{U64 value=' + get(1) + f';if({SIGN["j" + k[4:]]})' + put('value') + ('else ' + put(get(0)) if o[0].size == 4 else '') + '}'
+            if k == 'call':
+                if o[0].type == cs.x86.X86_OP_IMM:
+                    target = o[0].imm
+                    self.calls.add(hex(target))
+                    if target in self.functions:
+                        return f'm.push({self.integer(ins.address + ins.size)});if(!{self.functions[target]}(m))return false;'
+                    self.services.add(target)
+                    return f'if(!service(m,{self.integer(target)},{site}))return false;'
+                # through a register or a vtable slot: a lowered routine runs with the game's own
+                # return address on the stack, anything else is a service
+                return ('{U64 target=' + get(0) + f';bool known=false;m.push({self.integer(ins.address + ins.size)});'
+                        + 'bool ok=lowered(m,target,known);if(known){if(!ok)return false;}else{m.pop();'
+                        + f'if(!service(m,target,{site}))return false;' + '}}')
+            if k == 'jmp':
+                if o[0].type == cs.x86.X86_OP_IMM:
+                    lo, hi = self.current
+                    if lo <= o[0].imm < hi:
+                        return 'goto L' + format(o[0].imm, 'x') + ';'
+                    return f'return tail(m,{self.integer(o[0].imm)},{site});'
+                table = self.tables.get(ins.address)
+                text = '{U64 target=' + get(0) + ';'
+                if table:
+                    text += 'switch(target){' + ''.join(f'case {self.integer(t)}:goto L{t:x};' for t in sorted(set(table))) + 'default:break;}'
+                return text + f'return tail(m,target,{site});' + '}'
+            if k in ('movdqu', 'movupd', 'movapd'):
+                if o[0].type == cs.x86.X86_OP_MEM:
+                    return f'm.writev({self.address(ins, o[0])},{vec(1)},16);'
+                return vec(0) + '=' + vec(1) + ';'
+            if k == 'comiss':
+                return f'm.compare({vec(0)}.f(0),{vec(1)}.f(0));'
+            if k == 'movsx':
+                return put(f'extend_signed({get(1)},{o[1].size})')
+            if k == 'neg':
+                return '{U64 value=m.addsub(0,' + get(0) + f',{o[0].size},true);' + put('value') + '}'
+            if k == 'cdq':
+                return 'm.reg(2,4,0,(m.reg(0,4,0)&0x80000000ull)?0xffffffffull:0ull);'
+            if k == 'cdqe':
+                return 'm.reg(0,8,0,extend_signed(m.reg(0,4,0),4));'
+            if k in ('div', 'idiv') and o[0].size == 4:
+                return '{U64 divisor=' + get(0) + f';if(!divide(m,divisor,{str(k == "idiv").lower()}))return false;' + '}'
+            if k == 'cvttsd2si':
+                return put(f'truncate_double({vec(1)}.d(),{o[0].size})')
+            if k == 'sbb':
+                return '{U64 value=subtract_borrow(m,' + get(0) + ',' + get(1) + f',{o[0].size});' + put('value') + '}'
+            if k == 'adc':
+                return '{U64 value=add_carry(m,' + get(0) + ',' + get(1) + f',{o[0].size});' + put('value') + '}'
+            if k == 'xchg' and o[0].type == cs.x86.X86_OP_REG and o[1].type == cs.x86.X86_OP_REG:
+                return '{U64 a=' + get(0) + ',b=' + get(1) + ';' + self.store(ins, o[0], 'b') + self.store(ins, o[1], 'a') + '}'
+            if k == 'ucomisd':
+                return f'compare_double(m,{vec(0)}.d(),{vec(1)}.d());'
+            if k in ('xorpd', 'andpd', 'orpd'):
+                return f'{vec(0)}=bits({vec(0)},{vec(1)},{dict(andpd=0, orpd=1, xorpd=2)[k]});'
+            if k == 'rol':
+                return '{U64 value=rotate_left(m,' + get(0) + ',' + get(1) + f',{o[0].size});' + put('value') + '}'
+            if k == 'bt' and o[1].type == cs.x86.X86_OP_IMM:
+                return 'm.carry=((' + get(0) + '>>' + str(o[1].imm & 63) + ')&1)!=0;'
+            if k == 'int3':
+                return 'm.failed=true;return false;'
+            return super().emit(ins)
+        except ValueError as exc:
+            return self.stop(ins, str(exc))
+
+    def jump_table(self, instructions, j, lo, hi, starts):
+        """Targets of `jmp reg` when the routine indexes a table of 32-bit offsets just before it."""
+        for back in range(1, 7):
+            if j - back < 0:
+                break
+            i = instructions[j - back]
+            if i.mnemonic == 'lea' and len(i.operands) == 2 and i.operands[1].type == cs.x86.X86_OP_MEM and i.operands[1].mem.base == cs.x86.X86_REG_RIP:
+                table = i.address + i.size + i.operands[1].mem.disp
+                targets = []
+                for n in range(64):
+                    try:
+                        data = self.pe.read(table + 4 * n, 4)
+                    except ValueError:
+                        break
+                    if not data or len(data) < 4:
+                        break
+                    target = (table + struct.unpack('<i', data)[0]) & 0xffffffffffffffff
+                    if not (lo <= target < hi) or target not in starts:
+                        break
+                    targets.append(target)
+                if targets:
+                    self.constants[(table, 4 * len(targets))] = self.pe.read(table, 4 * len(targets))
+                return targets
+        return []
+
+    def function(self, start, name):
+        bounds = self.pe.function(start)
+        if bounds is None or bounds[0] != start:
+            raise ValueError('Function start mismatch %x' % start)
+        lo, hi = bounds[0], bounds[1]
+        self.current = (lo, hi)
+        code = self.pe.read(start, hi - start)
+        self.hashes[hex(start)] = hashlib.sha256(code).hexdigest()
+        instructions = list(self.md.disasm(code, start))
+        if instructions[-1].address + instructions[-1].size != hi:
+            self.unsupported.append('%x routine not decoded to its end' % start)
+        self.counts[hex(start)] = len(instructions)
+        starts = {i.address for i in instructions}
+        targets = {start}
+        for j, i in enumerate(instructions):
+            if i.mnemonic.startswith('j'):
+                op = i.operands[0]
+                if op.type == cs.x86.X86_OP_IMM:
+                    if op.imm in starts:
+                        targets.add(op.imm)
+                else:
+                    table = self.jump_table(instructions, j, lo, hi, starts)
+                    self.tables[i.address] = table
+                    targets.update(table)
+            if i.mnemonic in ('call', 'jmp', 'ret') or i.mnemonic.startswith('j'):
+                if j + 1 < len(instructions):
+                    targets.add(instructions[j + 1].address)
+        lines = ['bool ' + name + '(Machine& m){']
+        for j, i in enumerate(instructions):
+            if i.address in targets:
+                end = j + 1
+                while end < len(instructions) and instructions[end].address not in targets:
+                    end += 1
+                lines.append(f'L{i.address:x}: if(!m.step({end - j}))return false;')
+            body = self.emit(i)
+            if i.mnemonic.startswith('j') and i.operands[0].type == cs.x86.X86_OP_IMM and i.mnemonic != 'jmp' and i.operands[0].imm not in starts:
+                body = self.stop(i, 'conditional jump out of the routine')
+            lines.append(f'// {i.address:x}: {i.mnemonic} {i.op_str}\n' + body)
+        lines.append('m.failed=true;return false;}')
+        return '\n'.join(lines)
+
+    def source(self):
+        text = super().source()
+        table = ['bool lowered(Machine& m,U64 target,bool& known){known=true;switch(target){']
+        for address, name in self.functions.items():
+            table.append(f'case {self.integer(address)}:return {name}(m);')
+        table.append('default:known=false;return false;}}')
+        return text.replace('\n}}\n', '\n' + '\n'.join(table) + '\n}}\n')
+
+
+def main():
+    ref, binary = Path(sys.argv[1]), Path(sys.argv[2])
+    out = Path(sys.argv[3]) if len(sys.argv) > 3 else ROOT / 'fm-port/seeker-cm/core/gun_lowered.cpp'
+    lower = GunLower(current_pe(ref, binary))
+    code = lower.source().replace('#include "../../fm-port/seeker-cm/core/gun_machine.h"', '#include "gun_machine.h"')
+    out.write_text(code, encoding='utf-8', newline='\n')
+    report = {
+        'routines': {hex(a): n for a, n in FUNCTIONS.items()}, 'instruction_counts': lower.counts,
+        'original_code_sha256': lower.hashes, 'service_targets': sorted(hex(t) for t in lower.services),
+        'dynamic_globals': lower.globals, 'constant_spans': len(lower.constant_spans),
+        'jump_tables': {hex(k): [hex(t) for t in v] for k, v in lower.tables.items()},
+        'not_modelled': lower.unsupported, 'source_bytes': len(code), 'source_sha256': hashlib.sha256(code.encode()).hexdigest(),
+    }
+    out.with_suffix('.json').write_text(json.dumps(report, indent=1), encoding='utf-8', newline='\n')
+    print(json.dumps({k: (v if k not in ('original_code_sha256', 'dynamic_globals', 'service_targets', 'not_modelled') else len(v)) for k, v in report.items()}))
+    kinds = {}
+    for line in lower.unsupported:
+        key = line.split(' ')[1] if ' ' in line else line
+        kinds[key] = kinds.get(key, 0) + 1
+    print('not modelled by mnemonic:', dict(sorted(kinds.items(), key=lambda kv: -kv[1])))
+
+
+if __name__ == '__main__':
+    main()
