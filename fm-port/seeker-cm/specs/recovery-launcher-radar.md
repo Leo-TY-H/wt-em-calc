@@ -759,11 +759,11 @@ builds.
 
 ## 10. Coverage and what is not finished
 
-| Row | State after this pass |
+| Row | State (also written into `MECHANICS-RECOVERY.md` on this branch) |
 | --- | --- |
-| RAD-02 (launcher radar) | Scheduler, event machine, action table, scan clock and raster, detection path, track records, filter logic, loss rule, track-while-scan matching and eviction, designation inputs, illumination: recovered. Open: items below. |
-| RAD-12 (source names) | Radar side recovered (section 9). The RWR table side is WARN-01 (sibling thread). |
-| LCH-02 (what the launcher must maintain) | Illumination states and the launch notification recovered (section 8). Open: stabilisation arithmetic inside `1436a7110`. |
+| RAD-02 (launcher radar) | PARTIAL, narrowed. Recovered: scheduler, event machine, action table, scan clock and raster, detection path, brightness test, clutter mode, track records, filter logic, loss rule, track-while-scan matching and eviction, designation inputs, illumination. Open: the items below. |
+| RAD-12 (source names) | RECOVERED. Radar side in section 9; receiver side in the sibling thread's warning write-ups. |
+| LCH-02 (what the launcher must maintain) | RECOVERED. A track, the illumination state and the published rows; sections 7 and 8 with `recovery-launcher-handover.md`. The frame arithmetic is counted under RAD-02. |
 
 Not read to the end (addresses are the continuation targets):
 
