@@ -1,0 +1,265 @@
+"""Explore a countermeasure gun's path through the game's per-gun update under emulation.
+
+Research tool for stage 2, slice 2 (specs/stage2-core-design.md section 10). It runs the
+pinned executable's own instructions in Unicorn:
+
+  1. the RocketGun constructor 1413ddf20 on a zeroed buffer (the gun image);
+  2. the per-gun update 1413e34d0 (vtable slot +130) on that image with a pending request,
+
+and logs what the run touches: every call made from the traced routines (site, target),
+every field read in the supplied objects (gun, params, owner and the argument blocks),
+every .data global read, and the gun bytes the run changed. Calls are skipped (result 0)
+unless their target is listed in EXECUTE, so the log shows what a port has to supply.
+
+Usage: gun_explore.py [--execute ADDR,ADDR...] [--set OBJ+OFF=HEXBYTES ...] [--quiet]
+Nothing here is a port or a comparison; the instructions remain the authority.
+"""
+import struct
+import sys
+
+import capstone as cs
+import unicorn as uc
+from unicorn import x86_const as x
+
+from rex import Image
+
+CTOR = 0x1413ddf20
+BASE_CTOR = (0x141447540, 0x141447a9a)
+UPDATE = 0x1413e34d0
+TRACED_STARTS = (0x1413e34d0, 0x1413e6310, 0x1413e7ba0)
+OBJECTS = {  # name: (base, size)
+    'gun': (0x300000000, 0x1000), 'params': (0x300010000, 0x1000), 'owner': (0x300020000, 0x8000),
+    'arg2': (0x300030000, 0x200), 'arg3': (0x300031000, 0x200), 'arg4': (0x300032000, 0x200),
+    'arg5': (0x300033000, 0x200), 'registry': (0x300034000, 0x400), 'seed': (0x300035000, 0x10),
+    'world': (0x300040000, 0x2000), 'settings': (0x300050000, 0x1000), 'config': (0x300060000, 0x4000),
+    'heap': (0x300070000, 0x10000),
+    'stack': (0x300100000, 0x40000),
+}
+STOP = 0x3000f0000
+
+
+class Explore:
+    def __init__(self, execute=()):
+        self.im = Image()
+        self.md = cs.Cs(cs.CS_ARCH_X86, cs.CS_MODE_64)
+        self.md.detail = True
+        self.m = uc.Uc(uc.UC_ARCH_X86, uc.UC_MODE_64)
+        self.image_end = self.im.base + max(va + max(vs, rs) for _, va, vs, _, rs, _ in self.im.sections)
+        self.pages = set()
+        self.execute = set(execute)
+        self.traced = []
+        for start in TRACED_STARTS:
+            lo, hi, _ = self.im.chunk(start)
+            self.traced.append((lo, hi))
+        self.calls = []
+        self.reads = {}
+        self.globals = {}
+        self.wild = []
+        self.tracing = False
+        self.heap_used = 0
+        for name, (base, size) in OBJECTS.items():
+            self.m.mem_map(base, (size + 0xfff) & ~0xfff)
+        self.m.mem_map(STOP & ~0xfff, 0x1000)
+        self.m.mem_write(STOP, b'\xc3')
+        self.m.hook_add(uc.UC_HOOK_MEM_UNMAPPED, self.unmapped)
+        self.m.hook_add(uc.UC_HOOK_MEM_READ, self.read)
+        self.m.hook_add(uc.UC_HOOK_CODE, self.code)
+        self.cache = {}
+
+    # -- memory
+    def unmapped(self, m, access, address, size, value, _):
+        page = address & ~0xfff
+        if self.im.base <= address < self.image_end:
+            if page not in self.pages:
+                m.mem_map(page, 0x1000)
+                self.pages.add(page)
+                data = bytearray(0x1000)
+                for off in range(0, 0x1000, 0x40):
+                    chunk = self.im.read(page + off, 0x40)
+                    if chunk:
+                        data[off:off + len(chunk)] = chunk
+                m.mem_write(page, bytes(data))
+            return True
+        self.wild.append((m.reg_read(x.UC_X86_REG_RIP), address, size, access))
+        return False
+
+    def image_write(self, address, data):
+        """Store into the executable's own data (a .data global), mapping its page first."""
+        self.unmapped(self.m, 0, address, len(data), 0, None)
+        self.m.mem_write(address, data)
+
+    def where(self, address):
+        for name, (base, size) in OBJECTS.items():
+            if base <= address < base + size:
+                return name, address - base
+        return None
+
+    def read(self, m, access, address, size, value, _):
+        if not self.tracing:
+            return
+        rip = m.reg_read(x.UC_X86_REG_RIP)
+        hit = self.where(address)
+        if hit and hit[0] != 'stack':
+            self.reads.setdefault((hit[0], hit[1], size), rip)
+        elif self.im.base <= address < self.image_end and self.im.section(address) == '.data' and self.in_traced(rip):
+            self.globals.setdefault((address, size), rip)
+
+    def in_traced(self, rip):
+        return any(lo <= rip < hi for lo, hi in self.traced)
+
+    # -- calls
+    def reg(self, name):
+        return self.m.reg_read(getattr(x, 'UC_X86_REG_' + name.upper()))
+
+    def target(self, ins):
+        op = ins.operands[0]
+        if op.type == cs.x86.X86_OP_IMM:
+            return op.imm
+        if op.type == cs.x86.X86_OP_REG:
+            return self.reg(ins.reg_name(op.reg))
+        mem = op.mem
+        a = mem.disp
+        if mem.base:
+            a += ins.address + ins.size if mem.base == cs.x86.X86_REG_RIP else self.reg(ins.reg_name(mem.base))
+        if mem.index:
+            a += self.reg(ins.reg_name(mem.index)) * mem.scale
+        try:
+            return struct.unpack('<Q', self.m.mem_read(a & 0xffffffffffffffff, 8))[0]
+        except uc.UcError:
+            return None
+
+    def code(self, m, address, size, _):
+        if not self.tracing or not self.in_traced(address):
+            return
+        ins = self.cache.get(address)
+        if ins is None:
+            ins = next(self.md.disasm(bytes(m.mem_read(address, size)), address))
+            self.cache[address] = ins
+        if ins.mnemonic != 'call':
+            return
+        target = self.target(ins)
+        run = target in self.execute or (target is not None and self.in_traced(target))
+        if target == 0x146c07c2c:  # the allocator: a bump allocation in the heap object
+            size_ = (m.reg_read(x.UC_X86_REG_RCX) + 15) & ~15
+            pointer = OBJECTS['heap'][0] + self.heap_used
+            self.heap_used += size_
+            self.calls.append((address, target, 'alloc %d' % size_))
+            m.reg_write(x.UC_X86_REG_RAX, pointer)
+            m.reg_write(x.UC_X86_REG_RIP, address + ins.size)
+            return
+        self.calls.append((address, target, run))
+        if not run:
+            m.reg_write(x.UC_X86_REG_RAX, 0)
+            m.reg_write(x.UC_X86_REG_XMM0, 0)
+            m.reg_write(x.UC_X86_REG_RIP, address + ins.size)
+
+    # -- runs
+    def start(self, entry, registers, stack_args=(), count=3000000):
+        base, size = OBJECTS['stack']
+        sp = base + size - 0x2000
+        self.m.mem_write(sp, struct.pack('<Q', STOP))
+        for i, value in enumerate(stack_args):
+            self.m.mem_write(sp + 0x28 + 8 * i, value if isinstance(value, bytes) else struct.pack('<Q', value & 0xffffffffffffffff))
+        for name, value in registers.items():
+            self.m.reg_write(getattr(x, 'UC_X86_REG_' + name.upper()), value)
+        self.m.reg_write(x.UC_X86_REG_RSP, sp)
+        self.m.reg_write(x.UC_X86_REG_MXCSR, 0x1f80)
+        try:
+            self.m.emu_start(entry, STOP, count=count)
+            error = None
+        except uc.UcError as exc:
+            error = str(exc)
+        return error, self.m.reg_read(x.UC_X86_REG_RIP)
+
+    def write(self, name, offset, fmt, *values):
+        self.m.mem_write(OBJECTS[name][0] + offset, struct.pack(fmt, *values))
+
+    def image(self, name):
+        base, size = OBJECTS[name]
+        return bytes(self.m.mem_read(base, size))
+
+
+def f32(v):
+    return struct.unpack('<I', struct.pack('<f', v))[0]
+
+
+def main():
+    args = sys.argv[1:]
+    execute = set()
+    sets = []
+    quiet = '--quiet' in args
+    for i, a in enumerate(args):
+        if a == '--execute':
+            execute |= {int(v, 16) for v in args[i + 1].split(',')}
+        if a == '--set':
+            sets.append(args[i + 1])
+    e = Explore(execute)
+    gun, params, owner = (OBJECTS[k][0] for k in ('gun', 'params', 'owner'))
+    # 1. the game's own constructor: gun, params, owner (1413ddf20; base 141447540 is a leaf)
+    e.traced.append(BASE_CTOR)
+    lo, hi, _ = e.im.chunk(CTOR)
+    e.traced.append((lo, hi))
+    e.tracing = True
+    error, rip = e.start(CTOR, {'rcx': gun, 'rdx': params, 'r8': owner})
+    print('constructor: error %s, stopped at %x, calls %s' % (error, rip, [(hex(s), hex(t or 0), r) for s, t, r in e.calls]))
+    constructed = e.image('gun')
+    e.calls.clear(); e.reads.clear(); e.globals.clear()
+    del e.traced[-2:]
+    # 2. the loader's stores for a countermeasure gun and one status refresh on the intact
+    #    aircraft (recovery-gun-state.md), then a pending request for group 0
+    time, step = 10.0, 0.02083333395421505
+    e.write('gun', 0x2c0, '<h', 20)
+    e.write('gun', 0x5b9, '<B', 1)
+    e.write('gun', 0x324, '<B', 1); e.write('gun', 0x329, '<B', 1); e.write('gun', 0x32a, '<B', 1)
+    e.write('gun', 0x528, '<B', 1); e.write('gun', 0x52a, '<B', 1); e.write('gun', 0x648, '<f', time)
+    e.write('gun', 0x630, '<I', 1)
+    e.write('params', 0x9c, '<i', 20); e.write('params', 0xa0, '<i', 1); e.write('params', 0xa8, '<I', 1)
+    e.write('params', 0xb0 + 0x80, '<ii', 10, 10)
+    e.write('owner', 0x90, '<II', 0x40100, 0x8001)
+    e.write('seed', 0, '<I', 0x12345678)
+    # world object [147bbe898] with a running clock, settings object [147bbde80]
+    e.image_write(0x147bbe898, struct.pack('<Q', OBJECTS['world'][0]))
+    e.image_write(0x147bbde80, struct.pack('<Q', OBJECTS['settings'][0]))
+    e.image_write(0x147bc0780, struct.pack('<Q', OBJECTS['config'][0]))
+    e.write('world', 0x1d4, '<f', 1.0)
+    e.write('world', 0x2e0, '<d', time)
+    for s in sets:
+        target, data = s.split('=')
+        name, off = target.split('+')
+        e.m.mem_write(OBJECTS[name][0] + int(off, 16), bytes.fromhex(data))
+    before = e.image('gun')
+    stack = [OBJECTS['arg5'][0], OBJECTS['registry'][0], struct.pack('<fI', step, 0), 0,
+             struct.pack('<fI', time, 0), OBJECTS['seed'][0], 1, struct.pack('<fI', 1.0, 0)]
+    error, rip = e.start(UPDATE, {'rcx': gun, 'rdx': OBJECTS['arg2'][0], 'r8': OBJECTS['arg3'][0], 'r9': OBJECTS['arg4'][0]}, stack)
+    print('update: error %s, stopped at %x (%s)' % (error, rip, 'returned' if rip == STOP else 'inside'))
+    for rip_, address, size, access in e.wild[:6]:
+        print('  wild access at %x: address %x size %d' % (rip_, address, size))
+    print('calls (%d):' % len(e.calls))
+    for site, target, run in e.calls:
+        note = ''
+        if target is not None:
+            c = e.im.chunk(target)
+            note = 'fn %x' % c[0] if c else ('leaf' if e.im.base <= target < e.image_end else 'outside')
+        print('  %x -> %s %s%s' % (site, hex(target) if target is not None else '?', note, (' ' + run if isinstance(run, str) else ' RUN' if run else '')))
+    if not quiet:
+        by = {}
+        for (name, off, size), rip_ in sorted(e.reads.items()):
+            by.setdefault(name, []).append('+%x/%d' % (off, size))
+        for name, items in by.items():
+            print('reads %s (%d): %s' % (name, len(items), ' '.join(items)))
+        print('globals read (%d): %s' % (len(e.globals), ' '.join('%x/%d' % k for k in sorted(e.globals))))
+    after = e.image('gun')
+    changed = [i for i in range(len(after)) if after[i] != before[i]]
+    runs = []
+    for i in changed:
+        if runs and i == runs[-1][1] + 1:
+            runs[-1][1] = i
+        else:
+            runs.append([i, i])
+    print('gun bytes changed by the update: ' + ' '.join('+%x..%x=%s' % (a, b, after[a:b + 1].hex()) for a, b in runs))
+    nz = [i for i in range(0, 0xa90, 4) if constructed[i:i + 4] != b'\0\0\0\0']
+    print('constructor image: %d non-zero dwords' % len(nz))
+
+
+if __name__ == '__main__':
+    main()
