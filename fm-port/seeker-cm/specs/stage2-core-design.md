@@ -127,3 +127,27 @@ Header: tick, counts, number of decoys, core digest. Per decoy: id, kind (flare 
 chaff), property id, birth time, position, velocity, quaternion, burning flag, cloud
 radius. The aircraft's signature inputs join in stage 3. The page draws from it; the
 missile side reads it from stage 3 on.
+
+## 8. Builds, and what the core may read from the flight model
+
+The flight-model port runs game build **2.59.0.92** (its snapshot carries that image:
+PE timestamp `6ae21885`, version resource `2.59.0.92`). The missile engine is a port
+of 2.59.0.34. The seeker and countermeasure recovery is 2.61.0.69, by Leo's earlier
+instruction recorded in `README.md`. Consequences for the core:
+
+- no 2.61 address or structure offset is valid in the port's memory. Through
+  `fm_read` the core reads only quantities that do not depend on the build (pose,
+  velocity, angular rates) and fields whose place in the 2.59.0.92 layout has been
+  established (`fm_signature_source.h`);
+- the port's unit has no weapons (its resource list is empty), so the core owns the
+  whole weapon and control state, as section 5 lists it;
+- the snapshot holds the complete 2.59.0.92 image, so any function can be compared
+  between the two builds when the question "is this the same in both" matters.
+
+## 9. Scenario invariants for the gun's state
+
+The checked components take the gun's and the owner's state as explicit inputs. The
+core fixes them from the state the game itself gives a freshly loaded countermeasure
+gun on the player's own undamaged aircraft in a session without a network. Each value
+is traced to its producer, never assumed. Traced so far (constructor `1413ddf20` over
+`141447540`, status refresh `14144ad90`): see `recovery-gun-state.md` (in work).
