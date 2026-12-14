@@ -161,6 +161,22 @@ class Explore:
             self.cache[address] = ins
         if ins.mnemonic.startswith('j') and ins.mnemonic != 'jmp' and ins.operands[0].type == cs.x86.X86_OP_IMM:
             self.last_branch = (address, ins.operands[0].imm)
+        if ins.mnemonic == 'jmp':
+            # a jump that leaves its routine is a tail call: skipped like a call unless its
+            # target is run, and then the routine returns to its own caller
+            target = self.target(ins)
+            here = next(((lo, hi) for lo, hi in self.traced if lo <= address < hi), None)
+            if target is None or (here and here[0] <= target < here[1]):
+                return
+            run = target in self.execute or self.in_traced(target)
+            self.calls.append((address, target, run))
+            if not run:
+                sp = m.reg_read(x.UC_X86_REG_RSP)
+                m.reg_write(x.UC_X86_REG_RAX, 0)
+                m.reg_write(x.UC_X86_REG_XMM0, 0)
+                m.reg_write(x.UC_X86_REG_RIP, struct.unpack('<Q', m.mem_read(sp, 8))[0])
+                m.reg_write(x.UC_X86_REG_RSP, sp + 8)
+            return
         if ins.mnemonic != 'call':
             return
         target = self.target(ins)

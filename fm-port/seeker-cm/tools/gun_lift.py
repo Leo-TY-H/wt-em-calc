@@ -31,7 +31,19 @@ FUNCTIONS = {
     0x140fccd30: 'owner_send_launch', 0x14102d3c0: 'owner_launch_packet', 0x1413dee60: 'gun_create',
     0x141448850: 'gun_create_gate', 0x1414377e0: 'launch_dispatch', 0x141000670: 'owner_accept_launch',
     0x141448a10: 'gun_build_projectile', 0x1413e1f50: 'gun_refresh_disabled',
+    # the launch chain behind the dispatcher
+    0x14143bec0: 'rocket_record', 0x1414361b0: 'launch_record', 0x141436160: 'launch_attachment',
+    0x141448ff0: 'gun_attachment', 0x14144a020: 'gun_attachment_frame', 0x14143bee0: 'rocket_event',
+    0x1414374d0: 'launch_event', 0x14143bf00: 'rocket_factory', 0x141439a30: 'rocket_create',
+    0x141437c10: 'projectile_setup', 0x141439410: 'launch_notify', 0x1413deea0: 'gun_count_down',
+    # small gun methods the routines above call
+    0x1413df650: 'gun_method_a8', 0x14144d6d0: 'gun_damaged', 0x14144ee60: 'gun_model_available',
+    0x1404ecc60: 'frame_blend', 0x14144ac70: 'gun_emitter_bits', 0x140fdebd0: 'owner_float',
+    0x1413de530: 'gun_available', 0x1413df120: 'gun_shot_delay', 0x1413de780: 'gun_method_c8',
+    0x14039c890: 'frame_from_doubles', 0x1413efa20: 'gun_angular_rate', 0x1413f0e20: 'gun_capacity',
 }
+# routines without an unwind entry: explicit end addresses
+LEAF = {0x14039c890: 0x14039ca14, 0x1413efa20: 0x1413efa30, 0x1413f0e20: 0x1413f0e37}
 SIGN = {'js': 'm.sign', 'jns': '!m.sign'}
 
 
@@ -153,6 +165,10 @@ class GunLower(Lower):
                 return '{U64 value=rotate_left(m,' + get(0) + ',' + get(1) + f',{o[0].size});' + put('value') + '}'
             if k == 'bt' and o[1].type == cs.x86.X86_OP_IMM:
                 return 'm.carry=((' + get(0) + '>>' + str(o[1].imm & 63) + ')&1)!=0;'
+            if k == 'popcnt':
+                return '{U64 value=' + get(1) + f'&Machine::mask({o[1].size});m.carry=m.sign=m.overflow=false;m.zero=value==0;' + put('U64(__builtin_popcountll(value))') + '}'
+            if k == 'roundsd':
+                return f'{vec(0)}.d(0,round_double({vec(1)}.d(),{o[2].imm & 3}u));'
             if k == 'int3':
                 return 'm.failed=true;return false;'
             return super().emit(ins)
@@ -185,7 +201,7 @@ class GunLower(Lower):
         return []
 
     def function(self, start, name):
-        bounds = self.pe.function(start)
+        bounds = (start, LEAF[start]) if start in LEAF else self.pe.function(start)
         if bounds is None or bounds[0] != start:
             raise ValueError('Function start mismatch %x' % start)
         lo, hi = bounds[0], bounds[1]

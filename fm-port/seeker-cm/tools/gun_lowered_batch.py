@@ -15,7 +15,11 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 OUT = ROOT / 'outputs' / 'seeker-cm-recovery' / 'gun-check'
-TRACE = '1413e34d0,1413e6310,1413e7ba0,14144ad90,14144b210,1413de930,140fccd30,14102d3c0,1413dee60,141448850,1414377e0,141000670,141448a10,1413e1f50'
+import gun_lift
+
+# Unicorn runs for real exactly the routines the lowered source contains
+TRACE = ','.join('%x' % a for a in gun_lift.FUNCTIONS if a not in gun_lift.LEAF)
+LEAVES = ','.join('%x' % a for a in gun_lift.LEAF)
 SCENARIOS = {
     'release': [],
     'idle': ['--set', 'gun+528=00', '--set', 'gun+52a=00', '--set', 'gun+630=00000000'],
@@ -45,7 +49,7 @@ def main():
     bad = 0
     for name, extra in SCENARIOS.items():
         d = OUT / name
-        a = subprocess.run([py, '-B', str(HERE / 'gun_explore.py'), *base, *extra, '--trace', TRACE, '--quiet', '--dump', str(d)], capture_output=True, text=True, cwd=HERE)
+        a = subprocess.run([py, '-B', str(HERE / 'gun_explore.py'), *base, *extra, '--trace', TRACE, '--execute', LEAVES, '--quiet', '--dump', str(d)], capture_output=True, text=True, cwd=HERE)
         original = next((line for line in a.stdout.splitlines() if line.startswith('update:')), a.stdout[-200:] + a.stderr[-300:])
         b = subprocess.run(['wsl.exe', '--exec', wsl(OUT / 'gun_lowered_check'), wsl(d / 'start.bin'), wsl(d / 'final_lowered.bin'), wsl(d / 'calls_lowered.txt')], capture_output=True, text=True)
         c = subprocess.run([py, '-B', str(HERE / 'gun_lowered_compare.py'), str(d)], capture_output=True, text=True)

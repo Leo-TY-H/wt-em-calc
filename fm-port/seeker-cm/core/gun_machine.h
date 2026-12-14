@@ -41,6 +41,7 @@ inline U64 add_carry(Machine& m,U64 a,U64 b,unsigned width){
     if(carry){r=m.addsub(r,1,width,false);m.carry=m.carry||c;m.overflow=m.overflow!=o;}
     return r;
 }
+inline double round_double(double v,unsigned mode){return mode==1?__builtin_floor(v):mode==2?__builtin_ceil(v):mode==3?__builtin_trunc(v):__builtin_nearbyint(v);}
 inline void compare_double(Machine& m,double a,double b){bool unordered=!(a<=b || a>b);m.carry=unordered || a<b;m.zero=unordered || a==b;m.sign=false;m.overflow=false;}
 inline U64 rotate_left(Machine& m,U64 value,U64 amount,unsigned width){
     unsigned bits=width*8,count=unsigned(amount)&(width==8?63u:31u);value&=Machine::mask(width);count%=bits;
