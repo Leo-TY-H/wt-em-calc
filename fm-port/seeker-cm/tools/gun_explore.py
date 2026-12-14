@@ -11,7 +11,8 @@ every field read in the supplied objects (gun, params, owner and the argument bl
 every .data global read, and the gun bytes the run changed. Calls are skipped (result 0)
 unless their target is listed in EXECUTE, so the log shows what a port has to supply.
 
-Usage: gun_explore.py [--execute ADDR,ADDR...] [--set OBJ+OFF=HEXBYTES ...] [--ptr OBJ+OFF=OBJ ...] [--quiet]
+Usage: gun_explore.py [--execute ADDR,ADDR...] [--set OBJ+OFF=HEXBYTES ...] [--ptr OBJ+OFF=OBJ ...]
+       [--gset ADDR=HEXBYTES ...] [--gptr ADDR=OBJ ...] [--trace ADDR,ADDR...] [--quiet]
 Nothing here is a port or a comparison; the instructions remain the authority.
 """
 import struct
@@ -35,6 +36,8 @@ OBJECTS = {  # name: (base, size)
     'heap': (0x300070000, 0x10000),
     'aux0': (0x300200000, 0x4000), 'aux1': (0x300210000, 0x4000), 'aux2': (0x300220000, 0x4000),
     'aux3': (0x300230000, 0x4000), 'aux4': (0x300240000, 0x4000), 'aux5': (0x300250000, 0x4000),
+    'aux6': (0x300260000, 0x4000), 'aux7': (0x300270000, 0x4000), 'aux8': (0x300280000, 0x4000),
+    'aux9': (0x300290000, 0x4000),
     'stack': (0x300100000, 0x40000),
 }
 STOP = 0x3000f0000
@@ -125,8 +128,12 @@ class Explore:
             a += ins.address + ins.size if mem.base == cs.x86.X86_REG_RIP else self.reg(ins.reg_name(mem.base))
         if mem.index:
             a += self.reg(ins.reg_name(mem.index)) * mem.scale
+        a &= 0xffffffffffffffff
+        if self.im.base <= a < self.image_end:
+            self.unmapped(self.m, 0, a, 8, 0, None)
+            self.unmapped(self.m, 0, a + 7, 1, 0, None)
         try:
-            return struct.unpack('<Q', self.m.mem_read(a & 0xffffffffffffffff, 8))[0]
+            return struct.unpack('<Q', self.m.mem_read(a, 8))[0]
         except uc.UcError:
             return None
 
@@ -200,6 +207,11 @@ def main():
             base_name, off = target.split('+')
             sets.append('%s+%s=%s' % (base_name, off, struct.pack('<Q', OBJECTS[name][0]).hex()))
     e = Explore(execute)
+    for i, a_ in enumerate(args):
+        if a_ == '--trace':  # run these functions too and log the calls they make
+            for v in args[i + 1].split(','):
+                lo, hi, _ = e.im.chunk(int(v, 16))
+                e.traced.append((lo, hi))
     gun, params, owner = (OBJECTS[k][0] for k in ('gun', 'params', 'owner'))
     # 1. the game's own constructor: gun, params, owner (1413ddf20; base 141447540 is a leaf)
     e.traced.append(BASE_CTOR)
@@ -229,6 +241,13 @@ def main():
     e.image_write(0x147bc0780, struct.pack('<Q', OBJECTS['config'][0]))
     e.write('world', 0x1d4, '<f', 1.0)
     e.write('world', 0x2e0, '<d', time)
+    for i, a_ in enumerate(args):
+        if a_ == '--gset':
+            address, data = args[i + 1].split('=')
+            e.image_write(int(address, 16), bytes.fromhex(data))
+        if a_ == '--gptr':
+            address, name = args[i + 1].split('=')
+            e.image_write(int(address, 16), struct.pack('<Q', OBJECTS[name][0]))
     for s in sets:
         target, data = s.split('=')
         name, off = target.split('+')

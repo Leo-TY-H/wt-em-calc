@@ -201,12 +201,38 @@ what is touched. What it has shown so far, each read from the instructions it re
   The id selects a property record in the registry `147bac950` (`147bac9b8` for a
   negative id): chunk `(id & 0x7fffffff) >> 27`, index `id & 0x7ffffff`, chunk size
   `0x80 << chunk`, bound `+60`.
-- With a property record: `1413df650` (vtable `+a8`), then the owner notification
+- With a property record: `1413df650` (vtable `+a8`), then the release is sent:
   `140fccd30(owner, gun, a8, time, &frame, &velocity, seed*, token, result, float, 0, 0)`
-  with `token = group << 4 | entry & 15`; the shot is skipped when the record's
-  `+160` is non-null and gameparams `+245c` is set.
-- **Shot**: `1413e7ba0(gun, &frame, &velocity, scale, time, dt, a8, float, gate,
-  flag, seed*)`.
+  with `token = group << 4 | entry & 15`. When the record's `+160` is non-null and
+  gameparams `+245c` (`syncGunRocketLaunch`) is set, the body returns after sending;
+  otherwise it calls the shot `1413e7ba0(gun, &frame, &velocity, scale, time, dt, a8,
+  float, gate, flag, seed*)` itself (`recovery-rng-and-mass.md` section 2).
+- **The release chain, as run** (every link reached under emulation):
+  1. `140fccd30` calls `14102d3c0(owner, record)`;
+  2. `14102d3c0` copies the record into a launch packet and calls the gun's virtual
+     `+90` (`1413dee60`), which sets the selected group from the packet's token and
+     calls the gate;
+  3. gate `141448850(gun, packet)`: with `owner+58 & 4` set and `gun+529` clear it
+     needs the handler `gun+530` and either virtual `+d0(gun, 1)` (`1413de930`) true or
+     packet `+68` set; then it jumps to the dispatcher with the handler;
+  4. dispatcher `1414377e0`: handler `+20` (`14143bec0`, the record builder), the
+     owner's virtual `+408` (`141000670`, which runs the factory through handler
+     `+30`), handler `+28` (`14143bee0`, the event), `1405ee490` (registration),
+     `143386740` (release of the wrapper).
+  The handler is the object the loader stores at `gun+530` from `141437680`; for a
+  countermeasure it is the Rocket builder, vtable `146d9ebc8`.
+- In the shot routine, for reference: `gun+914 == 1` calls the light beam
+  `1413eb690`; `gun+978 == 1` (set only by `1413f00d0`) runs the muzzle-effect calls
+  `140c0e6b0` and `14154a7d0`; the generic bullet path uses `1413dfd80`. None of these
+  is how a dispenser's decoy is created; that is the chain above.
+
+Reproduce: `tools/gun_explore.py` with the arguments kept in
+`outputs/seeker-cm-recovery/gun-explore-args.json`, plus
+`--trace 140fccd30,14102d3c0,1413dee60,141448850,1414377e0 --execute 1413de930`.
+
+Next: bind the checked record builder, factory and notification components at the
+dispatcher's calls, follow the notification into the shot routine's tail, then lower
+the routines.
 
 ## 5. Status
 
