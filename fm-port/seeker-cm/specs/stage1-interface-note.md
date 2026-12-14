@@ -212,9 +212,9 @@ flat-ground tree, `fm.wasm` f0a006f4, input log version 3 with the screen aspect
    "Make launch envelope truly high fidelity". Option A is workable only if the
    seeker call's contract is shown to be identical in 2.59.0.34 and 2.61.0.69. Leo
    has not chosen between A, B and C. Stage 3 matter.
-6. **Unit id:** may differ per jet (each starts from its own overlay). A table for
-   the base and all 96 jets will be written to `fm-port/camlag/deliver/unit_ids.tsv`.
+6. **Unit id:** answered later the same day: `unit+8 & 0x7ff` is 1 in the base Gripen
+   start and in all 96 jets.
 
 Consequences for stage 2: the core takes its key bits from the Worker and also hands
 the FM step what item 3 needs; the mass change waits for the run-tree form; the unit
-id is a start setting of the core, read from the table.
+id is a start setting of the core, 1 for every jet today.

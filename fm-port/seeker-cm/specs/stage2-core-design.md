@@ -102,7 +102,8 @@ give the decoys to draw.
   tick.
 
 Start settings that the game takes from the scenario and that therefore are explicit
-inputs: unit, unit id (`unit+8 & 0x7ff`, from `unit_ids.tsv`), weapon preset name, the
+inputs: unit, unit id (`unit+8 & 0x7ff`; 1 for the base start and all 96 jets, per the
+Fly it live thread on 2026-12-14), weapon preset name, the
 six ammunition rows, the session option `world+0x480`. Defaults: `<unit>_default` and
 no rows, which for the split launchers means flares only
 (`recovery-cm-loadout-selection.md` section 4). **The page therefore needs a way to
