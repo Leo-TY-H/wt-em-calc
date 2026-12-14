@@ -115,10 +115,11 @@ FSM's first transition matching its current state and event 19 (activate) or 20
 Runs only when the owner exists and `+0x34` is clear.
 
 1. The FSM named by config `+0x29c`, if active, is made inactive.
-2. If the radar is not enabled and a pattern is selected, the scan clock is carried
-   forward so that the phase does not advance while off:
-   `phase = ((phase - floor(dt*rate + phase)) * k + dt) * rate`, `+0x58 = t1`
-   (`dt = t0 - (+0x58)`, `rate` = pattern `+0x58`, `k` = pattern `+0x54`).
+2. If the radar is not enabled and a pattern is selected, the scan clock is
+   re-anchored so that the phase stands still while off:
+   `phase = frac(phase + (t0 - anchor) / period)`, `anchor = t1`
+   (`anchor` = `+0x58`, `phase` = `+0x5c`, `period` = pattern `+0x54`, its reciprocal
+   pattern `+0x58`).
 3. An **update** event (type 3) is built by `1436a3880`: owner pose and velocity at
    `t0` and at `t1` (owner virtual `+0x88`), antenna position at both times
    (owner position + rotation x antenna offset `radar+0x28`), radar altitude
@@ -179,7 +180,7 @@ checkWeaponRcTransmissionTimeOut, undesignateTarget, checkRalt, checkTilt.
 | Id | Name | What it does (state written) | Read |
 | --- | --- | --- | --- |
 | 0x00 | update | Queues another update event with a fresh owner snapshot (`1436a3880`). | full |
-| 0x01 | scan | Advances the beam over the tick, enumerates candidates, queues targetInSight for each candidate the beam passes, queues scanFinished when the frame wraps. Section 5. | structure |
+| 0x01 | scan | Advances the beam over the tick, enumerates candidates, queues targetInSight for each candidate the beam passes, queues scanFinished when the frame wraps. Section 5. | structure; beam box and in-sight rule full |
 | 0x02 | detectTarget | Runs the detection kernel on the candidates and queues targetDetected or targetNotDetected. Section 6. | structure, test and outputs full |
 | 0x03 | knowTarget | Unused by the fleet. | no |
 | 0x04 | setEnabled | `+0x4d` = value; clears `+0x85a0`. | full |
@@ -194,9 +195,9 @@ checkWeaponRcTransmissionTimeOut, undesignateTarget, checkRalt, checkTilt.
 | 0x12 | addTargetOfInterest | New track record; section 7.2. | full |
 | 0x14 | clearTargetsOfInterest | Track deletion; section 7.5. | full |
 | 0x15 | updateActiveTargetOfInterest | Filter update of the active track; section 7.3. | full structure, numerics partly |
-| 0x16 | updateTargetOfInterest | TWS: match one detection to the track list (374 lines). | no |
+| 0x16 | updateTargetOfInterest | Track-while-scan: associate one detection with a track and update it; section 7.8. | full |
 | 0x17 | extrapolateTargetsOfInterest | Coast every track to the tick time; section 7.4. | full |
-| 0x18 / 0x19 | addTargetOfInterestCandidate / matchTargetsOfInterest | TWS candidate list `+0x6740`, `+0x6744` and frame-end matching (525 lines). | no (earlier build: radar document) |
+| 0x18 / 0x19 | addTargetOfInterestCandidate / matchTargetsOfInterest | Track-while-scan: candidate list `+0x6740`, `+0x6744` and matching of the whole list; section 7.8. | full |
 | 0x1a | setLastTargetOfInterestActive | `+0x6738` = count - 1. | full |
 | 0x1b | setTargetDesignationRange | Cue limits `+0x54d0..+0x5510`. | skim |
 | 0x1c..0x1e | updateActiveDetectedTarget, setNext..., setDetectedTargetActive | Selected contact `+0x6738`, `+0x8558`. | skim |
@@ -204,8 +205,8 @@ checkWeaponRcTransmissionTimeOut, undesignateTarget, checkRalt, checkTilt.
 | 0x26 / 0x27 | setCenterAzimuth / setCenterElevation | Scan centre `+0x553c`, `+0x5540`; sources 0 constant, 1 activeTargetOfInterest (filtered track angle), 2 activeDetectedTarget, 3 targetDesignation (`+0x5518`, `+0x551c`), 4 designationCue, 5 body. | 0x26 full except cue arithmetic; 0x27 skim |
 | 0x28 | setCenterToAim | Scan centre from the aim direction (3 uses). | no |
 | 0x29 | setDistGatePos | Range gate; section 6.2. | full |
-| 0x2a | setRelSpeedGatePos | Speed gate, same sources. | skim |
-| 0x2b | setAngularSize | `+0x5560`, `+0x5564`. | skim |
+| 0x2a | setRelSpeedGatePos | Speed gate; section 6.2. | full |
+| 0x2b | setAngularSize | `+0x5560`, `+0x5564`: constant, or the active track's two angular widths (`track+0xc`, `+0x10`) x value; otherwise pi/2. | full |
 | 0x2c | setWeaponDetectionAllowance | `+0x558c` = constant, or the command flag `+0x5528`. | full |
 | 0x2d | setDesignatedTarget | `+0x5588` = `+0x5538` or -1; with `aiOnly` it is skipped for a human-flown owner. | full |
 | 0x2e..0x30 | setIllumination, setIlluminationTimeOut, checkIlluminationTimeOut | Section 8. | full |
@@ -249,14 +250,48 @@ pattern are selected; otherwise it only queues scanFinished.
 4. In-sight test and event, by pattern type (pattern `+0`):
    - type 0 (no scan, the track patterns): every candidate is in sight
      (`1436bdcd0`), no angular test;
-   - other types: `1436bd4b0` when the tick covers a whole frame, else `1436bd840`
-     for the part of the raster swept between the two phases of the tick (beam
-     position `1436a6370`).
+   - other types: the candidate's direction in the scan frame is turned into the
+     raster phase at which the beam passes it (`1436aab40`, clamped to 0..1). For each
+     entry `s` of the pattern's `phaseShift` list (pattern `+0x28` count, `+0x2c`
+     values), `p = frac(s + phase)`; the candidate is in sight when `p` (or `p + 1`)
+     lies in the phase interval swept this tick (`1436bd840`). When the tick covers a
+     whole frame every candidate is in sight once per entry (`1436bd4b0`). There is no
+     beam-width test at this stage; the antenna gain is applied in detection, at the
+     beam positions of the event's two phases.
    Each hit queues targetInSight (6) carrying the owner snapshot, the centre, the
-   pattern index, the phases, range, radial speed, the object id (-1 unless
-   `singleTargetScan`) and the track index.
+   pattern index, the phases, range (wrapped by the signal's range ambiguity when
+   negative), radial speed, the object id (-1 unless `singleTargetScan`) and the
+   track index.
 5. scanFinished (4) is queued when the phase wraps in this tick (every tick for
    type 0).
+
+Scan clock. The scan action does not store a phase. The beam phase at time `t` is
+`phase0 + (t - anchor) / (period x periodMult)` with `anchor` = `+0x58` and `phase0` =
+`+0x5c`; the anchor moves only in resetScanPhase, setScanPatternSet and while the radar
+is off (section 3.3). The integer part is the frame number, the fraction the position
+in the frame.
+
+Pattern record (0x68 bytes, loader `1436977b0`): `+0` type (0 none, 1 pyramide,
+2 cylinder, 3 cone, 4 target), `+4`/`+0xc` azimuthLimits, `+8`/`+0x10`
+elevationLimits, `+0x14` yawStabLimit, `+0x18` pitchStabLimit, `+0x1c` rollStabLimit,
+`+0x20` pitchStabMandatory, `+0x28`/`+0x2c` phaseShift, `+0x54` period, `+0x58`
+1/period, `+0x5c` centerElevation, `+0x60` track, `+0x61` indicate, `+0x62` tws,
+`+0x63` hmd. Pyramide: `+0x40` width, `+0x44` barHeight, `+0x48` barsCount, `+0x4c`
+rowMajor, `+0x4d` barsOneWay, `+0x4e` preciseMinor, `+0x4f` elevTriangle, `+0x50`
+isSmoothMajor. Cylinder: `+0x40` barHeight, `+0x44` barsCount, flags from `+0x48`.
+Cone: `+0x40` width.
+
+Beam box `1436a6370(pattern, centre, phaseA, frameA, phaseB, frameB)` returns the
+azimuth/elevation box swept between two phases (frames at most one apart). Pyramide,
+with `n` = barsCount: bar `k = clamp(floor(phase x n), 0, n - 1)`, fraction
+`f = phase x n - k`, reversed on odd bars and again when `n` and the frame number are
+both odd; without `barsOneWay` the bar order is reversed on odd frames;
+`isSmoothMajor` with `n > 1` makes the cross-bar position continuous. Along the bar
+the beam is at `(2f - 1) x width`, across at `((n - 1)/2 - k) x barHeight`; the two
+ends give the box (full width when the ends are two or more bars apart). `rowMajor`
+selects which axis is the bar; the centre and `centerElevation` are added and the
+angles wrapped. This is the raster of the earlier document, re-read in this build.
+Cylinder, cone and target were not transcribed.
 
 Globals (`config/gameplay.blk`, block `radar`, loader `143694530`; installed values):
 `scanInScanZoneOnly` true (`14805fdb9`), `targetSearchBeamWidthMult` 2.0
@@ -318,6 +353,16 @@ Range gate: centre `+0x5548`, widths `+0x554c`, `+0x5550`; speed gate: centre
 
 (`signal+0x80`, `+0x84` are the range/Doppler coupling terms of the signal.)
 
+Signal gate blocks (loader `14413d250`): range at `signal+0x28` (presents `+0x28`,
+minValue `+0x2c`, maxValue `+0x34`, width `+0x3c`), speed at `signal+0x4c` (presents
+`+0x4c`, minValue `+0x50`, maxValue `+0x58`, width `+0x60`).
+
+`setRelSpeedGatePos` (0x2a) mirrors the range action: width = action `width`; centre
+by `source`: 0 = radial speed of the active track (`track+0x18`); 1 = speed of the
+selected display contact; 2 = designated speed `+0x5524`, width = max((maxValue -
+minValue) x `+0x550c`, `+0x5504`); 3, 4 = the signal's own speed gate limits; 5 =
+action `pos`.
+
 `setDistGatePos` (0x29): width = action `width`; centre by `source`:
 0 activeTargetOfInterest = filtered range of the active track (`track+0x14`);
 1 activeDetectedTarget = range of the selected display contact; 2 targetDesignation =
@@ -332,12 +377,26 @@ radar seeker (`current-radar-connected.md` steps 4 to 8: per-source return, band
 factors, range/Doppler gates, notches, angular weighting, ground clutter, summed
 weighted fields, strongest source owns the identity). Inputs set here: transmitter and
 receiver frames at both tick times (`1434f0430`), the candidate list, the band list,
-the gates above, `rangeMult`, and the difficulty switches (`147b2626e` with the
-signal's `groundClutter` `signal+0x18` and `groundAsTarget` `+0x24`; `147b26272..75`
-with `groundMultipath` `signal+0x19`). Unlike the missile, the aircraft radar passes
+the gates above, `rangeMult`, and the difficulty switches below. Unlike the missile, the aircraft radar passes
 its own line-of-sight cache (`radar+0x85f8`): with one candidate the terrain ray
 result is reused for `radarLosCheckTimeOut` (1 s, `14805fdb4`; fields `+0x85d8`,
 `+0x85e0`, `+0x85e8`).
+
+Difficulty switches. Ten bytes at `147b2626c..75` are read by the radar code. Their
+use matches, in order, the ten keys of `difficulty_settings/sensor` in gameparams
+(the key strings are not in the executable, so the naming rests on order and use):
+
+| Byte | Key | Use seen | easy / medium / hard |
+| --- | --- | --- | --- |
+| `6c` | sensorDetectFriendlies | query filter, with a human-flown owner | 0 / 1 / 1 |
+| `6d` | sensorMultUnitTrack | not seen in the radar code read | 0 / 1 / 1 |
+| `6e` | sensorGroundClutter | clutter on, with the signal's `groundClutter` (`signal+0x18`); same byte with `groundAsTarget` (`+0x24`) | 0 / 1 / 1 |
+| `6f` | sensorTrueTargetDesignation | not seen | 0 / 0 / 1 |
+| `70` | sensorTrueTwsTargetMatching | gate matching instead of identity matching (section 7.8) | 0 / 1 / 1 |
+| `71` | sensorSpecificDetectOwnWeapon | own-weapon filter unless the action's `ignoreOwnWeapon` | 0 / 0 / 1 |
+| `72` | sensorAirborneMultipathEffect | multipath for an airborne owner (`*(radar+8)` = 1), with `groundMultipath` (`signal+0x19`) | 0 / 1 / 1 |
+| `73`, `74` | sensorGroundMultipathEffect, sensorCompensateGroundMultipathEffect | multipath for other owners: `73` and not `74` | 0,0 / 1,1 / 1,0 |
+| `75` | sensorSideLobes | passed to the kernel | 0 / 1 / 1 |
 
 Kernel false -> targetNotDetected (8). Kernel true -> brightness test. With
 `N = I + S_min` (`S_min` = `trans+0x88`) and the signal's three `dynamicRange`
@@ -512,6 +571,94 @@ files that illuminate; `pauseMax` 20 s (66 uses) or 30 s (44).
   by azimuth then elevation); target radial speed = record speed - direction . owner
   velocity.
 
+### 7.8 Track-while-scan (actions 0x16, 0x18, 0x19)
+
+Parameters (shared layout, `1436cfd60`; defaults in brackets): `limit` `+4` [1],
+`onlyExisting` `+8`, `useTargetId` `+9`, `timeLimits` `+0xc`, `+0x10`
+[`timeMin` 0.001, none], `posGateTimeInitial` `+0x14` and reciprocals `+0x18`, `+0x1c`
+[2, 4], `posGateRangeInitial` `+0x20` [0], 1/`posGateMaxTime` `+0x24` [2],
+`posGateRange` `+0x28`, `+0x2c` [0, min(`radius` 1000, `velMax` 1000 x posGateMaxTime)],
+1/`dopplerSpeedGateMaxTime` `+0x30` [2], `dopplerSpeedGateRange` `+0x34`, `+0x38`
+[0, `dopplerAccMax` 200 x dopplerSpeedGateMaxTime], `targetsOfInterestFirst` `+0x3c`,
+three filter blocks `+0x40`, `+0x68`, `+0x90` (defaults from gameplay block `radar`:
+`twsDirFilter` `14805fe48`, `twsDistFilter` `14805fe70`, `twsDopplerSpeedFilter`
+`14805fe98`, loader `143694530`), `scanPattern` `+0xb8`. Action 0x15 takes its
+defaults from `dirFilter` `14805fdc8`, `distFilter` `14805fdf0`, `dopplerSpeedFilter`
+`14805fe18` of the same block.
+
+With `normalizeTargetMatchingToScanPeriod` (`14805fec4`, installed true) and a pattern
+selected, the gates are rescaled to the pattern period `P` clamped to `timeLimits`:
+`posGateTimeInitial[0]`, `posGateMaxTime` and `dopplerSpeedGateMaxTime` all become
+`P`; the initial ramp length and `posGateRangeInitial` are multiplied by
+`P / posGateTimeInitial[0]`, `posGateRange` by `(P / posGateMaxTime)^2`, and
+`dopplerSpeedGateRange` by `P / dopplerSpeedGateMaxTime`.
+
+**How a detection finds its track**
+
+- Identity matching: the detection goes to the track with the same object id, or
+  starts a new track. Used when the owner is not human-flown, when
+  `sensorTrueTwsTargetMatching` is off (Arcade), or when the action sets
+  `useTargetId`; in all three only if `limit` > 1 and the detected object is not a
+  rocket-class body. Rocket-class objects (missiles, countermeasures) are always
+  matched by gates.
+- Gate matching (human-flown owner in Realistic and Simulator). For each track, with
+  `age = (t - track time) + coasted time` and the track state predicted to the
+  detection time (`1436bff30`):
+  - initial gate `gi = age x (1/posGateTimeInitial[0]) x posGateRangeInitial x w`,
+    `w = 1` until the track is `posGateTimeInitial[0]` old, then falling linearly to 0
+    at `posGateTimeInitial[1]`;
+  - growing gate `gg = posGateRange[0] + (posGateRange[1] - posGateRange[0]) x
+    clamp(age / posGateMaxTime, 0, 1)^2`;
+  - position test: distance <= max(gg, gi, `targetMatchingMinDist`) (`14805fec0`,
+    stored squared, installed 3 m);
+  - speed test: |predicted radial speed - measured| <= `dopplerSpeedGateRange[0] +
+    (range[1] - range[0]) x clamp(age / dopplerSpeedGateMaxTime, 0, 1)`;
+  - the nearest track passing both wins.
+- No match, and not `onlyExisting`: a new track, after eviction if the list holds
+  `min(limit, 32)` tracks.
+
+**Eviction** (`1436be6a0` scores the newcomer, `1436be7c0` picks the victim). Score =
+`targetTypeIdPriority` of the type id (config `+0x2e8`) + `enemyPriority` (`+0x300`)
+if not a friend + `weaponTargetPriority` (`+0x308`) if a missile is assigned (tracks
+only) + `notPassingFilterPriority` (`+0x304`) if it fails the pilot's target filter
+(`radar+0xa4..+0xac`). The lowest-scoring track other than the active one is removed,
+and only if its score is below the newcomer's.
+
+**The two ways the files use it**
+
+- 0x16 updateTargetOfInterest, on each targetDetected: associate as above, then run
+  the filter update of 7.3 with the action's three blocks; a rejected measurement
+  coasts the track. If the track is the active one and its id changed,
+  activeDetectedTargetChange (12) is queued (`1436bfbc0`).
+- 0x18 addTargetOfInterestCandidate stores each detection (0x70-byte record, at most
+  32, the oldest dropped; a detection of an id already in the list replaces it); 0x19
+  matchTargetsOfInterest then walks the tracks in order, gives each its candidate
+  (identity or nearest in gates among unassigned candidates), starts tracks for the
+  unassigned ones, updates or coasts as above, and empties the list. A track whose
+  id equals the selected id `+0x8558` becomes the active track.
+
+A new track record starts with id -1, start time 2.1e9 and tag `++(+0x55ac)`; its first
+update initialises it from the measurement (7.3 step 1).
+
+For chaff this means: a bundle is a separate detection in a scanning mode. Under gate
+matching it can capture a track if it lies inside that track's position and speed
+gates and is nearer the prediction than the aircraft's own detection; under identity
+matching it can only start its own track.
+
+### 7.9 Designation (how a lock starts)
+
+Commands enter through `1436aff60(radar, ctx, command, t, insertIndex)`. Command 10
+(designateTarget, event 31) carries a designation type, a direction, range, radial
+speed, a weapon flag and an object id; the routine turns the direction into
+azimuth/elevation in the radar frame and stores `+0x5518` (azimuth), `+0x551c`
+(elevation), `+0x5520` (range), `+0x5524` (speed), `+0x5514` (type), `+0x5528`
+(flag), `+0x5538` (object id). Command 0x13 (setTargetsFilter, event 40) stores the
+pilot's filter `+0xa4..+0xac`; command 5 (stabilizationSwitch) toggles `+0x5544`.
+The radar files then move from search to acquisition (centre and gates with source
+targetDesignation, a short pattern), and the first targetDetected enters track
+(addTargetOfInterest, setLastTargetOfInterestActive, updateActiveTargetOfInterest).
+The arithmetic of the direction conversion was not transcribed.
+
 ## 8. Illumination and weapon channels
 
 State: `+0x5594` byte, `+0x5598` transmitter index (illuminating when `+0x5598 >= 0`
@@ -564,27 +711,28 @@ builds.
 
 | Row | State after this pass |
 | --- | --- |
-| RAD-02 (launcher radar) | Scheduler, event machine, action table, detection path, track records, filter logic, loss rule, illumination: recovered. Open: items below. |
+| RAD-02 (launcher radar) | Scheduler, event machine, action table, scan clock and raster, detection path, track records, filter logic, loss rule, track-while-scan matching and eviction, designation inputs, illumination: recovered. Open: items below. |
 | RAD-12 (source names) | Radar side recovered (section 9). The RWR table side is WARN-01 (sibling thread). |
 | LCH-02 (what the launcher must maintain) | Illumination states and the launch notification recovered (section 8). Open: stabilisation arithmetic inside `1436a7110`. |
 
 Not read to the end (addresses are the continuation targets):
 
-1. Scan geometry: beam position `1436a6370`, in-sight tests `1436bd4b0` /
-   `1436bd840`, frame `1436a7110`, centre clamp `1436af190`, radar frame `1436a3e90`.
-   Needed for search and acquisition timing; single-target track does not use them
-   beyond the frame.
-2. Filter arithmetic in `1436beb60`: gains and tests are in section 7.3; the
-   operation order of the state correction, the back-conversion `1436afa70` and the
-   initial rates `1436d2350` were not transcribed.
-3. Track-while-scan: actions 0x16, 0x18, 0x19 and eviction `1436be6a0`. The earlier
-   document describes action 0x19 on build 2.59.0.86; it has to be re-read here.
-4. Centre and cue actions 0x26, 0x27, 0x1f..0x25, speed gate 0x2a, designation
-   actions 0x34..0x37 and the command path `1436c4240` / `1436aff60`.
-5. World query `1405f90e0` (scan candidates) and ECM path `1405fa4f0`: read only at
-   the call sites. No fleet aircraft carries an `ecm` sensor, so jamming has no source
-   in the 96-jet fleet; the path itself is not verified.
-6. The compression function and clutter argument of the brightness test (6.3) and the kernel's clutter mode for the
-   aircraft radar (sampled or analytical per signal).
-7. Nothing was executed. Numerical identity needs the emulation oracles the seeker
+1. Vectorised arithmetic, located and described but not transcribed: stabilisation
+   `1436a7110`, raster phase of a direction `1436aab40`, beam box for cylinder / cone
+   / target in `1436a6370`, centre clamp `1436af190`, state correction and
+   back-conversion in `1436beb60` / `1436afa70`, initial rates `1436d2350`,
+   designation direction in `1436aff60`. These are the pieces to pin by running the
+   game's routines under emulation.
+2. Display side: contact list (actions 0x10, 0x11), selected contact (0x1c..0x1e),
+   cue actions 0x1f..0x25, elevation centre 0x27 beyond its sources, designation
+   publishing 0x34..0x37, mode-name and scope actions. They decide what the pilot
+   sees and which contact a designation picks, not what a missile receives.
+3. World query `1405f90e0`, zone query `1436bd190` and ECM path `1405fa4f0`: read
+   only at the call sites. No fleet aircraft carries an `ecm` sensor, so jamming has
+   no source in the 96-jet fleet; the path itself is not verified.
+4. The compression function and clutter argument of the brightness test (6.3) and
+   the kernel's clutter mode for the aircraft radar (sampled or analytical per
+   signal).
+5. The naming of the ten difficulty bytes (6.3) rests on order and use.
+6. Nothing was executed. Numerical identity needs the emulation oracles the seeker
    work uses.
