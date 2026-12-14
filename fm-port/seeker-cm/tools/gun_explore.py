@@ -12,7 +12,7 @@ every .data global read, and the gun bytes the run changed. Calls are skipped (r
 unless their target is listed in EXECUTE, so the log shows what a port has to supply.
 
 Usage: gun_explore.py [--execute ADDR,ADDR...] [--set OBJ+OFF=HEXBYTES ...] [--ptr OBJ+OFF=OBJ ...]
-       [--gset ADDR=HEXBYTES ...] [--gptr ADDR=OBJ ...] [--trace ADDR,ADDR...] [--path FILE] [--quiet]
+       [--gset ADDR=HEXBYTES ...] [--gptr ADDR=OBJ ...] [--trace ADDR,ADDR...] [--path FILE] [--cover FILE] [--quiet]
 Nothing here is a port or a comparison; the instructions remain the authority.
 """
 import struct
@@ -34,6 +34,7 @@ OBJECTS = {  # name: (base, size)
     'arg5': (0x300033000, 0x200), 'registry': (0x300034000, 0x400), 'seed': (0x300035000, 0x10),
     'world': (0x300040000, 0x2000), 'settings': (0x300050000, 0x1000), 'config': (0x300060000, 0x4000),
     'heap': (0x300070000, 0x10000),
+    'fm': (0x300300000, 0x10000),
     'aux0': (0x300200000, 0x4000), 'aux1': (0x300210000, 0x4000), 'aux2': (0x300220000, 0x4000),
     'aux3': (0x300230000, 0x4000), 'aux4': (0x300240000, 0x4000), 'aux5': (0x300250000, 0x4000),
     'aux6': (0x300260000, 0x4000), 'aux7': (0x300270000, 0x4000), 'aux8': (0x300280000, 0x4000),
@@ -63,6 +64,8 @@ class Explore:
         self.tracing = False
         self.heap_used = 0
         self.path = None
+        self.last_branch = None
+        self.branches = {}
         self.path_seen = set()
         for name, (base, size) in OBJECTS.items():
             self.m.mem_map(base, (size + 0xfff) & ~0xfff)
@@ -142,6 +145,10 @@ class Explore:
     def code(self, m, address, size, _):
         if not self.tracing or not self.in_traced(address):
             return
+        if self.last_branch is not None:
+            site, target_ = self.last_branch
+            self.branches.setdefault(site, set()).add('T' if address == target_ else 'N')
+            self.last_branch = None
         if self.path is not None and address not in self.path_seen:
             self.path_seen.add(address)
             self.path.append(address)
@@ -149,6 +156,8 @@ class Explore:
         if ins is None:
             ins = next(self.md.disasm(bytes(m.mem_read(address, size)), address))
             self.cache[address] = ins
+        if ins.mnemonic.startswith('j') and ins.mnemonic != 'jmp' and ins.operands[0].type == cs.x86.X86_OP_IMM:
+            self.last_branch = (address, ins.operands[0].imm)
         if ins.mnemonic != 'call':
             return
         target = self.target(ins)
@@ -283,6 +292,20 @@ def main():
         for name, items in by.items():
             print('reads %s (%d): %s' % (name, len(items), ' '.join(items)))
         print('globals read (%d): %s' % (len(e.globals), ' '.join('%x/%d' % k for k in sorted(e.globals))))
+    for i, a_ in enumerate(args):
+        if a_ == '--cover':  # merge executed instructions and branch outcomes into a JSON file
+            import json
+            import os
+            name = args[i + 1]
+            data = json.load(open(name)) if os.path.exists(name) else {'instructions': [], 'branches': {}, 'runs': []}
+            seen = set(data['instructions']) | {hex(v) for v in (e.path or [])}
+            data['instructions'] = sorted(seen)
+            for site, outcomes in e.branches.items():
+                data['branches'][hex(site)] = ''.join(sorted(set(data['branches'].get(hex(site), '')) | outcomes))
+            data['runs'].append(' '.join(args))
+            json.dump(data, open(name, 'w'), indent=0)
+            one = [k for k, v in data['branches'].items() if len(v) == 1]
+            print('coverage: %d instructions, %d conditional jumps, %d seen one way only' % (len(data['instructions']), len(data['branches']), len(one)))
     if path_file:
         lines = []
         counts = {}
