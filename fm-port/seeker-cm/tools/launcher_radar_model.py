@@ -349,7 +349,9 @@ def frame_of(quat, pat, centre, toggle, flag):
     frame = euler_quat(heading, pitch - math.radians(out_pitch), roll - math.radians(out_roll))
     out_yaw = 0.0
     if pat.yaw_stab > STAB_MIN:
-        out_yaw = clamp(math.degrees(heading), -pat.yaw_stab, pat.yaw_stab)
+        # heading of the frame as it stands after the pitch and roll parts (it differs from the
+        # owner's heading only when the pitch part carries the frame over the vertical)
+        out_yaw = clamp(math.degrees(quat_euler(frame)[0]), -pat.yaw_stab, pat.yaw_stab)
         if flag and math.radians(pat.yaw_stab) + az_half < STAB_YAW_ZONE_MAX:
             lo = (pat.az_min + az_half) - centre[0]
             hi = pat.az_max - (az_half + centre[0])
@@ -494,3 +496,218 @@ def raster_phase(pat, centre, direction, frame):
     if n & frame & 1:
         f = 1.0 - f
     return (k + f) / n
+
+
+# ---- track-while-scan association (action 0x16, gate matching) ------------------
+
+MATCH_TIME_BIAS = 0.001      # 1472a91f0
+
+
+class MatchParams:
+    """Parameters of actions 0x16 / 0x19 as the parser 1436cfd60 stores them."""
+
+    def __init__(self, **kw):
+        self.limit = 10
+        self.only_existing = False
+        self.time_limits = (0.001, HUGE)
+        self.pos_gate_time_initial = (2.0, 4.0)
+        self.pos_gate_range_initial = 0.0
+        self.pos_gate_max_time = 2.0
+        self.pos_gate_range = (0.0, 1000.0)
+        self.doppler_gate_max_time = 2.0
+        self.doppler_gate_range = (0.0, 400.0)
+        for k, v in kw.items():
+            setattr(self, k, v)
+
+
+class _Gates:
+    """The matching gates of actions 0x16 / 0x19, rescaled to the scan period when asked."""
+
+    def __init__(self, params, period=None):
+        self.t_init = params.pos_gate_time_initial[0]
+        self.inv_init = 1.0 / self.t_init if abs(self.t_init) > 4e-19 else 0.0
+        ramp = params.pos_gate_time_initial[1] - self.t_init
+        self.inv_ramp = 1.0 / ramp if abs(ramp) > 4e-19 else 0.0
+        self.r_init = params.pos_gate_range_initial
+        self.inv_pos = 1.0 / params.pos_gate_max_time if abs(params.pos_gate_max_time) > 4e-19 else 0.0
+        self.g0, self.g1 = params.pos_gate_range
+        self.inv_dop = 1.0 / params.doppler_gate_max_time if abs(params.doppler_gate_max_time) > 4e-19 else 0.0
+        self.d0, self.d1 = params.doppler_gate_range
+        if period is not None:
+            p = min(max(params.time_limits[0], period), params.time_limits[1])
+            k = p / self.t_init
+            self.inv_init *= 1.0 / k
+            self.inv_ramp *= 1.0 / k
+            self.r_init *= k
+            q = (self.inv_pos * p) ** 2
+            self.g0, self.g1 = self.g0 * q, self.g1 * q
+            self.d0, self.d1 = self.d0 * self.inv_dop * p, self.d1 * self.inv_dop * p
+            self.t_init = p
+            self.inv_pos = self.inv_dop = 1.0 / p if abs(p) > 4e-19 else 0.0
+
+    def position(self, age, since_start):
+        gi = self.r_init
+        if self.t_init <= since_start:
+            gi = (1.0 - min(1.0, (since_start - self.t_init) * self.inv_ramp)) * self.r_init
+        gi = age * self.inv_init * gi
+        x = min(max(age * self.inv_pos, 0.0), 1.0)
+        return max(x * x * (self.g1 - self.g0) + self.g0, gi)
+
+    def speed(self, age):
+        y = min(max(age * self.inv_dop, 0.0), 1.0)
+        return y * (self.d1 - self.d0) + self.d0
+
+
+MATCH_FAR = 4.6114986e18     # 14733b040
+
+
+def match_gates(tracks, point, speed, t, params, min_dist, period=None):
+    """Action 0x16: index of the track a detection belongs to under gate matching, or -1.
+
+    point, speed = world point and target radial speed of the detection (point_of);
+    min_dist = targetMatchingMinDist squared, as the game stores it;
+    period = scan period when normalizeTargetMatchingToScanPeriod applies, else None.
+    """
+    g = _Gates(params, period)
+    best, index = MATCH_FAR, -1
+    for i, rec in enumerate(tracks):
+        age = (MATCH_TIME_BIAS + t - rec.time) + rec.coasted
+        pos, _, s, _ = state_of(rec)
+        gate = g.position(age, t - rec.start)
+        d2 = float(np.dot(point - pos, point - pos))
+        if d2 <= max(gate * gate, min_dist) and d2 <= best:
+            if abs(s - speed) <= g.speed(age):
+                best, index = d2, i
+    return index
+
+
+def match_candidates(tracks, cands, params, min_dist, period=None):
+    """Action 0x19, gate matching: for each candidate the index of its track, or -1.
+
+    Tracks are served in order; each takes the nearest candidate not yet taken that
+    lies inside its gates. cands = Measurement list (each with its own pose and time).
+    """
+    g = _Gates(params, period)
+    owner = [-1] * len(cands)
+    for ti, rec in enumerate(tracks):
+        pos, vel, s, rate = state_of(rec)
+        best, pick = MATCH_FAR, -1
+        for ci, c in enumerate(cands):
+            if owner[ci] >= 0:
+                continue
+            point, speed = point_of(c.pos, c.quat, c.vel, c.az, c.el, c.rng, c.spd)
+            dt = c.time - rec.time
+            age = rec.coasted + MATCH_TIME_BIAS + dt
+            gate = g.position(age, c.time - rec.start)
+            diff = pos + vel * dt - point
+            d2 = float(np.dot(diff, diff))
+            if d2 <= max(gate * gate, min_dist) and abs((dt * rate + s) - speed) <= g.speed(age):
+                if d2 < best:
+                    pick = ci
+                best = min(best, d2)
+        if pick >= 0:
+            owner[pick] = ti
+    return owner
+
+
+def coast_in(rec, t, pos, quat, vel):
+    """Coasting used by action 0x19 after a rejected measurement (pose given by the caller)."""
+    coast(rec, t, pos, quat, vel)
+
+
+# ---- small state machines ---------------------------------------------------
+
+class Illumination:
+    """radar +0x5594 (flag), +0x5598 (transmitter index), +0x559c (time-out), +0x55a0 (last refresh)."""
+
+    def __init__(self):
+        self.flag, self.index, self.timeout, self.last = 0, -1, 0.0, 0.0
+
+    def on(self):
+        return self.index >= 0 or bool(self.flag)
+
+    def set(self, cfg_index, flag, transmitter):
+        """action 0x2e; cfg_index = the file's illuminationTransmitter index (config +0x1a8)."""
+        if flag == 1 and cfg_index >= 0:
+            self.flag, self.index = 0, cfg_index
+        else:
+            self.flag, self.index = flag, transmitter
+
+    def set_timeout(self, t, time_out):
+        """action 0x2f"""
+        self.timeout, self.last = time_out + t, t
+
+    def check(self, cfg_index, t, flag, transmitter, pause_max):
+        """action 0x30"""
+        if pause_max <= t - self.last or self.timeout <= t:
+            self.flag, self.index = 0, -1
+        else:
+            self.set(cfg_index, flag, transmitter)
+            self.last = t
+
+
+def clear_tracks(tracks, active, selected, t, time_out, dir_rate_lim):
+    """action 0x14. Returns (tracks, active index, selected id, cleanup event raised)."""
+    had = len(tracks)
+    tracks = list(tracks)
+    if time_out >= 0.0:
+        if not tracks:
+            return tracks, active, selected, False
+        i = 0
+        while i < len(tracks):
+            r = tracks[i]
+            if time_out <= (t - r.time) + r.coasted or dir_rate_lim < abs(r.az_rate) or dir_rate_lim < abs(r.el_rate):
+                del tracks[i]
+                if active == i:
+                    active = -1
+                elif i < active:
+                    active -= 1
+            else:
+                i += 1
+        if active < 0:
+            for j in range(len(tracks) - 1, -1, -1):
+                if tracks[j].ident == selected:
+                    active = j
+                    break
+            else:
+                active, selected = -1, -1
+    else:
+        tracks, active = [], -1
+    return tracks, active, selected, (not tracks and had >= 1)
+
+
+def brightness(signal, clutter, interference, s_min, range_mult4, d0, d1):
+    """Display test of action 2. Returns (b(S), 1.5 b(C), detected); dynamicRange = [d0, d1] in dB."""
+    top = 2.0 ** (d0 * 0.332192808)
+    e = d1 / d0 if abs(d0) > 4e-19 else 0.0
+    den = 2.0 ** (d1 * 0.332192808) - 1.0
+    g = 1.0 / den if abs(den) > 4e-19 else 0.0
+    n = interference + s_min
+    q = (1.0 / n if abs(n) > 4e-19 else 0.0) * range_mult4
+    b_s = (min(signal * q + 1.0, top) ** e - 1.0) * g
+    b_c = g * 1.5 * (min(clutter * q + 1.0, top) ** e - 1.0)
+    return b_s, b_c, b_s > b_c
+
+
+def sensor_steps(last, now, step=1.0 / 48.0, limit=5):
+    """1430fbf30: the (from, to) intervals handed to the sensors in one frame, and the new clock."""
+    last = min(last, now)
+    out = []
+    while len(out) < limit and last + step <= now:
+        out.append((last, last + step))
+        last = last + step
+    if last + step < now:
+        last = now
+    return out, last
+
+
+def priority(type_priority, enemy, weapon, passes_filter, enemy_priority, weapon_priority, not_passing_priority):
+    """Score used by the eviction (1436be6a0 for a detection, 1436be7c0 for a track)."""
+    s = type_priority
+    if enemy:
+        s += enemy_priority
+    if weapon:
+        s += weapon_priority
+    if not passes_filter:
+        s += not_passing_priority
+    return s

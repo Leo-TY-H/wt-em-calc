@@ -65,6 +65,7 @@ class Emu:
         self.m.reg_write(X.UC_X86_REG_GS_BASE, TEB)
         self.heap = HEAP
         self.stubs = {}
+        self.cells = {}
         self.next_stub = STUBS
         self.trace = None
         self.m.hook_add(UC_HOOK_MEM_UNMAPPED, self._unmapped)
@@ -106,7 +107,10 @@ class Emu:
         return a
 
     def reset_heap(self):
+        """Forget every allocation and every stub (objects are rebuilt per case)."""
         self.heap = HEAP
+        self.stubs = {}
+        self.next_stub = STUBS
 
     def write(self, a, data):
         self.touch(a, len(data))
@@ -148,6 +152,8 @@ class Emu:
     # ---- stubs --------------------------------------------------------
     def stub(self, fn):
         a = self.next_stub
+        if a + 16 > STUBS + PAGE * 16:
+            raise MemoryError('emulator stub area exhausted')
         self.next_stub += 16
         self.stubs[a] = fn
         return a
@@ -183,6 +189,19 @@ class Emu:
         obj = self.alloc(0x40)
         self.wq(obj, vt)
         return obj
+
+    def answer_with_byte(self, addr):
+        """Replace the routine at addr by one that returns a byte kept in a data cell.
+
+        Returns the cell's address. The code is written once: rewriting code that has
+        already run is not reliable in the emulator, changing the cell is.
+        """
+        cell = self.cells.get(addr)
+        if cell is None:
+            cell = TEB + 0x3000 + 8 * len(self.cells)
+            self.cells[addr] = cell
+            self.write(addr, b'\x48\xb8' + struct.pack('<Q', cell) + b'\x8a\x00\xc3')
+        return cell
 
     # ---- calls --------------------------------------------------------
     def call(self, addr, args=(), floats=None, limit=20_000_000):
