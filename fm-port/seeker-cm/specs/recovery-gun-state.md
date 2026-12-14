@@ -1,0 +1,146 @@
+# The countermeasure gun's state: start values and writers
+
+Working recovery for stage 2 (slice 1 and 2 of `stage2-core-design.md`). Authority:
+`aces.exe` 2.61.0.69. Method: Ghidra exports of the constructors and the status refresh
+(`outputs/seeker-cm-recovery/decompile/`), read against the instructions, and a scan of
+every store to the listed displacements in the gun code (`tools/scan_disp.py --write
+--fn 1413dd000:14146c000`). Tool for the constructor tables: `tools/ctor_fields.py`.
+
+The checked components (`weapon_request.h`, `cm_controller_select.h`,
+`countermeasure_weapon.h`) take these fields as explicit inputs. This file is where
+their values come from.
+
+## 1. Class and construction
+
+- Class: RocketGun. Primary vtable `146da8458` (slot 0 is the mass getter `1413ef750`,
+  slot 8 the drag getter `1413ef900`; the same address is the class identity the
+  selector compares).
+- Constructor `1413ddf20(gun, a, b)`, called at one place, `1414626fa`, in the weapon
+  loader `14145ed70`. It first calls the base constructor `141447540` (a leaf without
+  an unwind entry, `141447540..141447a99`), then installs the vtable.
+
+Start values written by the two constructors for the fields the components read:
+
+| Field | Value | Meaning in the components |
+| --- | --- | --- |
+| `+298`, `+29c` | −1.0, −1.0 | `field298`, `field29c` (selector) |
+| `+2a4` | −1 (short) | `pylon2a4` |
+| `+2c0` | 0 | synchronized count (set to the capacity by the loader, `14146a16d`) |
+| `+2c3` | 0 | `flag2c3` |
+| `+2e0` | 1 | `flag2e0` |
+| `+2e2`, `+2e3` | 0, 0 | `block2e2`, `flag2e3` |
+| `+2e4` | 1 | `mask2e4` |
+| `+324` … `+32a` | 0 | `enabled324`, `flag325`, `+326`, `+327`, `flag328`, `flag329`, `+32a` |
+| `+4d8` | 0xff | `mask4d8` (the loader stores the mount's set mask at `141464277`) |
+| `+4dc` | 0.0 | `interval4dc` |
+| `+527` … `+52a` | 0 | `pending528`, `active52a` |
+| `+52b` | 1 | not read by the components |
+| `+548` | 0 | `mode548` (only `141448060` stores 1, 2 or 3) |
+| `+5b9` | not set by the constructors | the loader stores 1 for trigger 14 (`1414642a0`) |
+| `+62c`, `+62d` | 0, 0 | selected group, `group62d` |
+| `+641`, `+642`, `+643`, `+644` | 0 | `flag641`, `flag642` |
+| `+648` | 0.0 | `deadline648` |
+| `+64c`, `+650` | 0, 0.0; `+654`, `+658` = −1.0 | `+650` is the last-shot time |
+| `+250` … `+25f` | all bits set, so `+250` and `+256` are −1 (shorts) | pylon indices read by `14144b210`; no other store in the gun code range |
+| `+705`, `+706` | 0, 0 | `flag705`, `flag706` |
+| `+720`, `+724` | 0, 0.0 | `flag720`, `charge724` |
+| `+8cc` | 0 | `disabled8cc` |
+
+## 2. Status refresh `14144ad90(gun, time, seed*)`
+
+Callers: the per-gun update `1413e34d0` (`1413e3d4d`), `1413e1f50`, `1413cdd20`,
+`1413cdda0`, and two vtable slots. It returns at once while `time < gun+570`.
+
+Rescheduling: for an owner with flag `owner+90 & 0x100` (the player's unit), or whose
+`owner+fa0` unit has `+90 & 0x200`, `gun+570 = time` (it runs on every call). For any
+other owner it draws from the passed seed (one Weyl step, hash, `[1,2)` float times 0.5
+plus 0.5) and adds that to the time. With the session object `147b96d30` present and
+its `+60 == 1`, `gun+570 = time + 0` and the owner checks are skipped.
+
+Writes, in order:
+
+1. `+32c` = `1403b5cf0(owner+88, gun+1c, group)`: a per-entity component lookup
+   (entity id, gun index, selected group); −1 without an owner or a component.
+2. `+324` = `(owner+f90 as u16) < 2`; false without an owner.
+3. `+320` = virtual `+a8()`.
+4. `+328` = `block | pylon`: `block` is `+2e2`, taken as 0 when `+298 <= 0` unless
+   `(world.372 & +2e4) == 0`; `pylon` is set when (`world.373` or `+29c > 0`) and the
+   pylon row `+2a4` of the table at `owner+1098` (`+690`, count `+698`, stride 0x14)
+   starts with a zero word.
+5. `+32a` = `14144b210(gun)`.
+6. `+329`: 0 when `+32a` is 0; else, if `owner+ee8 == 0` and `owner+eb8 != 0`, 1;
+   else from the weapon-slot record `gun+24` in `owner+10c0` (`+1c8`, count `+1d8`,
+   stride 0x3c0): 0 only when the record passes its listed tests (`+346`, kind 3,
+   `+80c`, `+119`, `+158 > 0x12`), otherwise 1.
+7. `+325` = `1403b7cd0(owner+88, gun+1c, group)`; `+327` = `1403b82c0(owner+88, gun)`;
+   `+326` = `1403b7e60(owner+88, gun)` when either of the two is set, else 0.
+8. A bit set at `+338` over the gun's emitters from virtual `+1a0(index)`.
+
+`1403b5cf0`, `1403b7cd0`, `1403b82c0` and `1403b7e60` read per-entity component
+arrays (the tables at `148037638`, `148037730`, `148037740`, `1480377c8`): the damage
+and state flags of the weapon. They are not flight-model state.
+
+## 3. Runtime writers of the admission fields
+
+From the store scan (addresses are the storing instructions):
+
+| Field | Writers outside the constructors |
+| --- | --- |
+| `+2c3` | `1413e6310` (`1413e676a` = 1, `1413e7645`), `1413e7ba0` (`1413e8b2c`), `1413e34d0` (`1413e4f9f`, `1413e5d64` = 0), admission `1413e1eec` = 0, `1413deaa0`, `1413deb50`, `1413dec00` = 0, `1413ec9c0`, `1413ece40`, `1413f0960`, `1413f0eb0` = 1 |
+| `+52a` | admission (`1413e1ede` = 1; `1413e1987`, `1413e1c3b` = 0), `1413e34d0` (`1413e4fa5`), `1413e6310` (`1413e764c`), `1413e7ba0` (`1413e8b32`), `1413dec00`, `1413ec9c0`, `1413ece40`, `1413f0960`, `1413f0eb0`, `1413fbb20`, loader |
+| `+528` | queue `1413e1404`, admission (`1413e1be8`, `1413e1ec4`), completion `1413e8112`, `141448b30` (`141448c64`), `1413ec9c0`, `1413fbb20`, loader = 0 |
+| `+705` | `1413e6310` (`1413e6763` = 1), `1413e34d0` (`1413e5d5d` = 0), admission `1413e1ee5` = 0, `1413dec00`, `1413ec9c0`, `1413ece40` |
+| `+706` | admission `1413e1980` = 1 (the stop path), `1413e0c40` (`1413e0f74` = 1), `1413e34d0` (`1413e4d67` = 0) |
+| `+2e0` | admission `1413e1f0c` = 0, `1413dec00` = 1 |
+| `+2e3` | `1413e6310` (`1413e6baa` = 0, `1413e765a`), `1413ec9c0`, `1413dedf0`, `14144d670` = 0 |
+| `+62c` | queue (`1413e1550`, `1413e17ac`), `1413e7ba0` (`1413e85ff`, `1413e867f`, `1413e88fa`), `1413dee60`, `1413e0c40`, `1413ec9c0` |
+| `+62d` | `1413e0c40` (`1413e0cbb`) |
+| `+642` | `1413ec9c0`, `1413ece40` = 1; admission `1413e1c42` = 0; loader = 0 |
+| `+8cc` | `1413e1f50` (`1413e1fca`), `1413e34d0` (`1413e3dae`) |
+| `+2c0` | count setter `1413deb50`, `1413deaa0`, `1413dec00`, notification `1413deea0`, `1413e7ba0` (`1413e91b4`, `1413e9232`), `1413ec9c0`, `1413ece40`, `1413fbb20`, loader |
+| `+324`, `+325`, `+328`, `+329` | the status refresh of section 2 only (`+329` also `14144f3e0`) |
+
+So the gun's own state is driven by three nested functions, which are the shot path:
+the per-gun update `1413e34d0` (vtable slot `+130`), the update body `1413e6310`, and
+the shot `1413e7ba0`; plus admission `1413e18f0`, the queue `1413e13d0`, the count
+methods and the notification, which are ported and checked.
+
+## 4. Values for the simulator's scenario
+
+The simulator's aircraft is the player's own, alive and undamaged, in a session
+without a network. For the status refresh this fixes:
+
+- the refresh runs on every call (`owner+90 & 0x100`), so it never draws from the
+  seed;
+- admission `1413e18f0` returns without admitting unless `+324 == 1`, `+8cc == 0`,
+  `+706 == 0`, `+328 == 0`, `+325 == 0` and `+329 != 0`. On an intact aircraft the
+  game does release countermeasures, so these are the values the refresh produces
+  there; the component lookups behind them are the weapon's damage state.
+
+- `14144b210` returns true at once for `+250 < 0`, which is the constructor's value,
+  so `+32a = 1` and `+329` is decided by step 6 of section 2.
+
+- `+8cc` is written by `1413e1f50` (`1413e1fca`) and the per-gun update (`1413e3dae`):
+  it is 0 whenever the world time speed `world+1d4` is non-zero (the test at
+  `1413e1f84..1413e1fae`); only with a zero time speed does it become
+  `!(owner+157c)`, or 1 without an owner. A running simulation has `+8cc = 0`.
+- `+548` is set only by `141448060`, called once by the loader (`141469014`), from the
+  launcher file's `torpedoGun` (1), `rocketGun` (2) or `bombGun` (3). None of the 13
+  countermeasure launcher files has any of the three keys, so `+548 = 0`.
+- `+641` has no writer besides the constructor: 0.
+- The launcher files give, for all 13: `shotFreq` 100, `bullets` 90, `cannon` false,
+  `bUseHookAsRel` true, `recoilMultiplier` 0; 12 of 13: `shotFreqRndK` 0, `reloadTime`
+  48, `bulletsCluster` 1 (one has 0), `mass` 0 (one has 0.15); 11 of 13 are not belts.
+  `shootingCharge` is absent, so the loader's default −1 stays and the charge branch
+  of admission is not taken.
+
+Still to trace before the command path is bound: the loader's store to `+4d8`
+(`141464277`), the producers of admission's `obstruction` scalar and its active list,
+the two `+642` writers (`1413ec9c0`, `1413ece40`, vtable slots `+18` and `+20`), and
+the owner inputs of admission in 2.61 terms (`owner+58` status byte, `owner+8c` kind,
+the `0x18020` and `0x18000` flag tests on `owner+94`).
+
+## 5. Status
+
+Working notes; nothing here is a checklist row. The fields of section 1 are settled.
+Section 4's remaining items are the next work.
