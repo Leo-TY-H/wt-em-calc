@@ -1,0 +1,35 @@
+// Runs the lowered per-gun update on a memory dump written by tools/gun_explore.py --dump
+// and writes the final memory and the service calls, for comparison with the emulated
+// original (tools/gun_lowered_compare.py). Services answer as the exploration does:
+// result 0, except the allocator, which is the same bump allocation.
+#include "gun_lowered.cpp"
+#include <cstdio>
+#include <cstdlib>
+#include <vector>
+namespace wt_sensor { namespace gun_lift {
+static std::vector<std::pair<U64,U64>> calls;static U64 heap_base=0x300070000ull,heap_used=0;
+bool service(Machine& m,U64 target,U64 site){
+    calls.push_back({site,target});
+    if(target==0x146c07c2cull){U64 size=(m.g[1]+15)&~15ull;m.g[0]=heap_base+heap_used;heap_used+=size;return true;}
+    m.g[0]=0;m.x[0]=Vector{};return true;
+}
+} }
+using namespace wt_sensor::gun_lift;
+static bool read_exact(FILE* f,void* p,size_t n){return std::fread(p,1,n,f)==n;}
+int main(int argc,char** argv){
+    if(argc!=4)return 2;FILE* f=std::fopen(argv[1],"rb");if(!f)return 2;
+    U64 start[5];unsigned count;if(!read_exact(f,start,40) || !read_exact(f,&count,4))return 3;
+    std::vector<Region> regions(count);std::vector<std::vector<U8>> data(count);
+    for(unsigned j=0;j<count;++j){U64 base,size;unsigned writable;if(!read_exact(f,&base,8) || !read_exact(f,&size,8) || !read_exact(f,&writable,4))return 3;
+        data[j].resize(size);if(!read_exact(f,data[j].data(),size))return 3;regions[j]=Region{base,data[j].data(),size,writable!=0};}
+    std::fclose(f);
+    Machine m;m.regions=regions.data();m.region_count=count;m.instruction_limit=3000000;
+    m.g[1]=start[0];m.g[2]=start[1];m.g[8]=start[2];m.g[9]=start[3];m.g[4]=start[4];
+    bool ok=gun_update(m);
+    f=std::fopen(argv[2],"wb");if(!f)return 2;std::fwrite(&count,4,1,f);
+    for(unsigned j=0;j<count;++j){unsigned writable=1;std::fwrite(&regions[j].base,8,1,f);std::fwrite(&regions[j].size,8,1,f);std::fwrite(&writable,4,1,f);std::fwrite(data[j].data(),1,data[j].size(),f);}
+    std::fclose(f);
+    f=std::fopen(argv[3],"w");if(!f)return 2;for(auto& c:calls)std::fprintf(f,"%llx %llx\n",c.first,c.second);std::fclose(f);
+    std::printf("lowered run: %s, %llu instructions, %zu service calls, rax %llx\n",ok?"returned":"stopped",m.instructions,calls.size(),m.g[0]);
+    return ok?0:1;
+}
