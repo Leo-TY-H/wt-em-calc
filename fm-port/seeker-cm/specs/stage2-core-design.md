@@ -1,0 +1,129 @@
+# Stage 2 design: the aircraft-side core
+
+Stage 2 of the port plan: flares and chaff you can drop in Fly it live. This file is the
+working design for the code that does it, `fm-port/seeker-cm/core/`. It names, for every
+step of the game's tick, the game function, the checked component that already ports it,
+and what still has to be written. Authority throughout: `aces.exe` 2.61.0.69 and the
+write-ups named in each row.
+
+## 1. What the core is
+
+One C++17 module, built natively and to wasm32 (`cm-core.wasm`) with
+`-O2 -ffp-contract=off -fno-fast-math -fno-math-errno`. It runs in the flight-model
+Worker, once per numbered tick, after `fm_step_record` of that tick. It reads the
+aircraft through one imported function, `fm_read(address, out, n)` (bound to
+`fm_sensor_read`), and never writes to the flight model.
+
+Interface (C ABI, all little-endian packed blocks):
+
+| Call | Purpose |
+| --- | --- |
+| `cm_start(settings, n)` | Unit, unit id, loadout rows, weapon preset, shared random start value, packets for the unit's launchers and decoys. Resets all state. |
+| `cm_tick(tick, key_bits)` | One tick. `key_bits`: bit 0 flare key held, bit 1 chaff key held. Returns 0, or a dependency code when the game would take a branch that is not ported (the run stops with that code; nothing is approximated). |
+| `cm_scene(out, cap)` | The scene packet of the tick just run. |
+| `cm_counts(out)` | Remaining flares and chaff per gun and in total, for the page. |
+| `cm_digest()` | 64-bit digest of the whole core state, for replay identity. |
+
+## 2. Simulator frame model
+
+The game samples input once per rendered frame and runs zero or more 48 Hz ticks in
+that frame (`recovery-frame-order.md`). Fly it live already runs the flight model as
+one input record per tick; the core does the same: **one input update, one control
+record, one tick** per call, with the frame duration equal to the step. Under that
+model the recovered rules read:
+
+- a key held over several ticks gives one release, at the tick of the first record
+  that carries it; a second release needs a record without the bit in between, so the
+  smallest spacing of repeated releases is two ticks;
+- R and T are the game's two separate held actions (`ID_COUNTERMEASURES_FLARES` 0x2a,
+  mask 1, and `ID_COUNTERMEASURES_CHAFF` 0x2b, mask 2); both set trigger 14;
+- the combined key, the mode cycle, the periodic program and the automatic programs
+  are not bound (Leo's decision 4), so their timers stay at their start values.
+
+## 3. Tick order and where each step comes from
+
+Order inside `cm_tick`, which is the game's order from the input update of the frame
+to the sensor pass (`recovery-frame-order.md` sections 1 to 7):
+
+| # | Step | Game | Component (72/72 batch) | To write |
+| --- | --- | --- | --- | --- |
+| 1 | Held actions to the controller's trigger and channel bytes | `140233a30`, `1415d6ea0`, `1415eb330` | none | small: three bytes from two key bits |
+| 2 | Input application to the pending words | `140deab90` | none | small: OR rules of `recovery-frame-order.md` section 6 |
+| 3 | Control record: stamp, copy, shift | `140df5bbf..140df90ae`, `14385c660` | none | small: three words as bit histories, one-record ring |
+| 4 | Commit the record of the tick | `143195410` | none | small |
+| 5 | Flight-model step | `143261d60` | flight-model port | nothing (already run by the Worker) |
+| 6 | Mass refresh on a refresh tick | `1431a2930`, `1431a06f0` | `cm_loadout_mass.h` (getters) | flight-model side, section 6 |
+| 7 | Weapon controller, trigger 14: gate, limits, paired selector | `141489de0` | `cm_controller_select.h` (selector), `weapon_request.h` (admission, queue), `countermeasure_weapon.h` (availability) | the gate of section 5 of the frame-order write-up; binding the selector's services to the gun array |
+| 8 | Per-gun update with the per-weapon seed | `140e4803f..140e48188`, `1413e6310`, `1413e7ba0` | `weapon_random.h` (seed), `countermeasure_weapon.h` (delay, completion, decrement), `weapon_dispersion.h` | **the gun update parent** `1413e7ba0`: request to shot, in its own order. Not ported as a whole |
+| 9 | Release: record, factory, notification | `1414377e0`, `1414361b0`, `141439a30`, `141439410` | `launch_record.h`, `cm_record_body.h`, `cm_attachment*.h`, `cm_factory*.h`, `cm_release_event.h`, `cm_release_notify.h` | binding the owner pose, rates and gun matrices read from the flight model; the dispatcher's order |
+| 10 | Creation drain: the decoy becomes active | `1405ee490`, `1406590e0`, `1405eddb0`, `1405f03d0` | `cm_lifecycle_grid.h` | small |
+| 11 | Interaction pass (results of the last tick's traces) | `1402f9f20`, `14030c950` | `flat_world*.h` | flat-ground contact and retirement |
+| 12 | Decoy movement: catch-up scheduler, forces, body, lifetime | `140308040`, `1414242e0`, `1414133b0`, `141412180`, `1414251a0`, `141413cc2` | `cm_motion_catchup.h`, `cm_motion.h`, `cm_motion_engine.h`, `projectile_lifetime.h`, `cm_lifecycle.h` | **force preparation and the common body** for the decoy domain; today they are typed callbacks with dependency returns |
+| 13 | Scene packet | none (simulator boundary) | `cm_source.h`, `rocket_signature.h` (stage 3 consumers) | packet writer |
+
+Steps 11 and 12 belong to the frame's world update, which in the game runs
+`projectilesInteract` first, then the unit ticks, then `projectilesMove`. With one tick
+per frame that is: interaction (11), then steps 1 to 10, then movement (12).
+
+The two rows in bold are real porting work, not assembly: the gun update parent and
+the decoy's force and body step. Everything else is binding of checked components.
+
+## 4. Build order inside stage 2
+
+Each slice ends in something that can be checked on its own.
+
+1. **Command path** (steps 1 to 4 and 7): keys to records to the gate to the selector
+   to queued requests. Check: scripted key sequences give the recovered timing.
+2. **Shot path** (step 8, counts of step 9): requests become shots; stock and the
+   synchronized count go down. Check: comparison of the ported parent with the game's
+   instructions; counts over scripted sequences.
+3. **Creation** (steps 9 and 10): launch record and decoy body from the aircraft's
+   state. Check: record and body comparisons with flight-model inputs.
+4. **Flight and expiry** (steps 11 and 12). Check: comparison of the force and body
+   step; lifetime and ground contact over the flat ground.
+5. **Packet, wasm build, native replay driver** (step 13). Check: same log, same
+   digests, natively and in Node and Chromium; tick time.
+6. **Mass** (step 6), with the Fly it live thread.
+
+Slices 1 and 2 already give the page correct counts and release times. Slices 3 and 4
+give the decoys to draw.
+
+## 5. State
+
+- **Controls:** controller bytes (trigger, two channels), pending words (trigger 14,
+  channel 0, channel 1), the record in force, the gate's three cache bytes.
+- **Guns:** the unit's countermeasure guns in assembled order with their flat array
+  index (the per-weapon seed uses the index, so the weapon preset is a start setting):
+  groups with counts and sequence, synchronized count, request queue, deadlines.
+- **Shared random state:** the 32-bit word of `147b202b8`. Start value is a start
+  setting; it is advanced only where the game advances it.
+- **Decoys:** current and previous 124-byte bodies, birth, property id, expiry byte,
+  grid node. Capacity is fixed at start from the stock, so nothing is allocated in a
+  tick.
+
+Start settings that the game takes from the scenario and that therefore are explicit
+inputs: unit, unit id (`unit+8 & 0x7ff`, from `unit_ids.tsv`), weapon preset name, the
+six ammunition rows, the session option `world+0x480`. Defaults: `<unit>_default` and
+no rows, which for the split launchers means flares only
+(`recovery-cm-loadout-selection.md` section 4). **The page therefore needs a way to
+choose the flare and chaff mix**; without it most jets carry no chaff.
+
+## 6. Mass (with the Fly it live thread)
+
+The game's collector `1431a06f0` asks each weapon for its mass and drag rows on a
+refresh tick (`tick % 44 == id % 44`); the dispenser's row is first-entry mass times
+the synchronized count, plus the launcher's own mass, plus drag while external
+(`current-cm-loadout.md`). In the flight-model port the collector is translated code
+that reaches the weapons through guest virtual calls. The change is delivered as
+run-tree Python plus a host input, as that thread asked: per tick the host supplies,
+for each countermeasure gun, its synchronized count; the provider computes the rows as
+the game's getters do. The count joins the FMIN record so the native driver replays it.
+The run-tree Python is not on this PC; the form of the provider is agreed with that
+thread before it is written.
+
+## 7. Scene packet (first version, stage 2)
+
+Header: tick, counts, number of decoys, core digest. Per decoy: id, kind (flare or
+chaff), property id, birth time, position, velocity, quaternion, burning flag, cloud
+radius. The aircraft's signature inputs join in stage 3. The page draws from it; the
+missile side reads it from stage 3 on.
