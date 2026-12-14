@@ -225,3 +225,24 @@ What is left of slice 2 is the services: the record builder, the attachment gett
 the factory and the notification are checked components to bind at their call sites;
 each remaining target is either bound, shown to have no effect on the modelled state,
 or left as a dependency stop.
+
+### Consequence: lowered game code for slices 2 to 4
+
+`tools/gun_lift_probe.py` reports what lowering a further routine would involve. The
+whole creation chain lowers cleanly: record builder `1414361b0` (976 instructions),
+attachment `141436160` / `141448ff0` / `14144a020` (27, 803, 547), event builder
+`1414374d0` (122), factory `141439a30` (530), setup `141437c10` (1,227), notification
+`141439410` (347), count method `1413deea0` (151), registration `1405ee490` (318). The
+only instructions missing from the model there are `popcnt` and `roundsd`.
+
+So the core is built as **the game's own routines, lowered, running on the game's own
+object images**, with services only at the real boundaries (allocator, entity and
+component tables, events, effects and sound, world queries). The hand-ported, checked
+components stay as an independent check of the same routines and are no longer what
+the core executes. This removes most of the binding work of section 3's "To write"
+column and the question of each field's value, because the game's code maintains its
+own state; what remains explicit is the loader's result (the gun and its parameter
+block as images) and every service's answer.
+
+The command path of slice 1 is the exception until the weapon controller's trigger-14
+branch is lowered or its struct fields are mapped onto the gun image.
