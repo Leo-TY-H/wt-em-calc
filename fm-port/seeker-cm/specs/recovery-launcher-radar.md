@@ -6,9 +6,10 @@ data 2.61.0.71. Addresses are virtual addresses in that build. Branch
 `recovery-launcher-handover.md` (the missile's side of the hand-over) and covers the
 launcher's side: RAD-02, RAD-12 and the rest of LCH-02.
 
-Nothing here is ported or executed. It is a reading of the game code. Every statement
-names the routine it was read from; items not read to the end are listed in the last
-section.
+Nothing here is ported. It is a reading of the game code, and since 2026-12-14 the
+arithmetic of the reading has been checked against the game's own routines run under
+emulation (section 11). Every statement names the routine it was read from; what was
+not read or not checked is listed in section 10.
 
 ## 1. Shape of the model
 
@@ -193,23 +194,23 @@ checkWeaponRcTransmissionTimeOut, undesignateTarget, checkRalt, checkTilt.
 | 0x0f | setDesignationSourceType | `+0xa0` (the source type put in a target row). | full |
 | 0x10 / 0x11 | addTarget / clearTargets | Display contact list `+0x7548` (count), `+0x754c` (0x38 bytes each). | skim |
 | 0x12 | addTargetOfInterest | New track record; section 7.2. | full |
-| 0x14 | clearTargetsOfInterest | Track deletion; section 7.5. | full |
-| 0x15 | updateActiveTargetOfInterest | Filter update of the active track; section 7.3. | full structure, numerics partly |
-| 0x16 | updateTargetOfInterest | Track-while-scan: associate one detection with a track and update it; section 7.8. | full |
-| 0x17 | extrapolateTargetsOfInterest | Coast every track to the tick time; section 7.4. | full |
-| 0x18 / 0x19 | addTargetOfInterestCandidate / matchTargetsOfInterest | Track-while-scan: candidate list `+0x6740`, `+0x6744` and matching of the whole list; section 7.8. | full |
+| 0x14 | clearTargetsOfInterest | Track deletion; section 7.5. | full, checked |
+| 0x15 | updateActiveTargetOfInterest | Filter update of the active track; section 7.3. | full, checked |
+| 0x16 | updateTargetOfInterest | Track-while-scan: associate one detection with a track and update it; section 7.8. | full; gate matching checked |
+| 0x17 | extrapolateTargetsOfInterest | Coast every track to the tick time; section 7.4. | full, checked |
+| 0x18 / 0x19 | addTargetOfInterestCandidate / matchTargetsOfInterest | Track-while-scan: candidate list `+0x6740`, `+0x6744` and matching of the whole list; section 7.8. | full; 0x19 gate matching checked |
 | 0x1a | setLastTargetOfInterestActive | `+0x6738` = count - 1. | full |
 | 0x1b | setTargetDesignationRange | Cue limits `+0x54d0..+0x5510`. | skim |
 | 0x1c..0x1e | updateActiveDetectedTarget, setNext..., setDetectedTargetActive | Selected contact `+0x6738`, `+0x8558`. | skim |
 | 0x1f..0x25 | setCue* | Cue block `+0x5568..+0x5584`. | skim |
 | 0x26 / 0x27 | setCenterAzimuth / setCenterElevation | Scan centre `+0x553c`, `+0x5540`; sources 0 constant, 1 activeTargetOfInterest (filtered track angle), 2 activeDetectedTarget, 3 targetDesignation (`+0x5518`, `+0x551c`), 4 designationCue, 5 body. | 0x26 full except cue arithmetic; 0x27 skim |
 | 0x28 | setCenterToAim | Scan centre from the aim direction (3 uses). | no |
-| 0x29 | setDistGatePos | Range gate; section 6.2. | full |
-| 0x2a | setRelSpeedGatePos | Speed gate; section 6.2. | full |
+| 0x29 | setDistGatePos | Range gate; section 6.2. | full; track source checked |
+| 0x2a | setRelSpeedGatePos | Speed gate; section 6.2. | full; track source checked |
 | 0x2b | setAngularSize | `+0x5560`, `+0x5564`: constant, or the active track's two angular widths (`track+0xc`, `+0x10`) x value; otherwise pi/2. | full |
 | 0x2c | setWeaponDetectionAllowance | `+0x558c` = constant, or the command flag `+0x5528`. | full |
 | 0x2d | setDesignatedTarget | `+0x5588` = `+0x5538` or -1; with `aiOnly` it is skipped for a human-flown owner. | full |
-| 0x2e..0x30 | setIllumination, setIlluminationTimeOut, checkIlluminationTimeOut | Section 8. | full |
+| 0x2e..0x30 | setIllumination, setIlluminationTimeOut, checkIlluminationTimeOut | Section 8. | full, checked |
 | 0x31 / 0x32 | set/checkWeaponRcTransmissionTimeOut | `+0x55a8` = timeOut + t; `+0x55a4` = transmitter index while t < `+0x55a8`, else -1. Unused by the fleet. | full |
 | 0x33 | checkDesignationTypeEquals | Queues event 13 or 14 from `+0x5514`. | skim |
 | 0x34..0x37 | designate* / undesignateTarget | Publishes the unit's designation (`14067d180`, `1436c2510`, `1436c3030`). | no |
@@ -257,11 +258,11 @@ pattern are selected; otherwise it only queues scanFinished.
      lies in the phase interval swept this tick (`1436bd840`). When the tick covers a
      whole frame every candidate is in sight once per entry (`1436bd4b0`). There is no
      beam-width test at this stage; the antenna gain is applied in detection, for the
-     beam direction that `1436a5e90` derives from the event's two phases, with the
-     owner's pose at both tick times.
+     beam direction `1436a5e90(pattern, centre, phase, frame number)` of the event,
+     with the owner's pose at both tick times.
    Each hit queues targetInSight (6) carrying the owner snapshot, the centre, the
-   pattern index, the phases, range (wrapped by the signal's range ambiguity when
-   negative), radial speed, the object id (-1 unless `singleTargetScan`) and the
+   pattern index, the phase and the frame number, range (wrapped by the signal's range
+   ambiguity when negative), radial speed, the object id (-1 unless `singleTargetScan`) and the
    track index.
 5. scanFinished (4) is queued when the phase wraps in this tick (every tick for
    type 0).
@@ -282,17 +283,43 @@ rowMajor, `+0x4d` barsOneWay, `+0x4e` preciseMinor, `+0x4f` elevTriangle, `+0x50
 isSmoothMajor. Cylinder: `+0x40` barHeight, `+0x44` barsCount, flags from `+0x48`.
 Cone: `+0x40` width.
 
-Beam box `1436a6370(pattern, centre, phaseA, frameA, phaseB, frameB)` returns the
-azimuth/elevation box swept between two phases (frames at most one apart). Pyramide,
-with `n` = barsCount: bar `k = clamp(floor(phase x n), 0, n - 1)`, fraction
-`f = phase x n - k`, reversed on odd bars and again when `n` and the frame number are
-both odd; without `barsOneWay` the bar order is reversed on odd frames;
-`isSmoothMajor` with `n > 1` makes the cross-bar position continuous. Along the bar
-the beam is at `(2f - 1) x width`, across at `((n - 1)/2 - k) x barHeight`; the two
-ends give the box (full width when the ends are two or more bars apart). `rowMajor`
-selects which axis is the bar; the centre and `centerElevation` are added and the
-angles wrapped. This is the raster of the earlier document, re-read in this build.
-Cylinder, cone and target were not transcribed.
+Beam direction `1436a5e90(pattern, centre, phase, frame)` and beam box
+`1436a6370(pattern, centre, phaseA, frameA, phaseB, frameB)` (the azimuth/elevation
+box swept between two phases of one frame; `phaseB >= phaseA`, both in 0..1).
+
+Pyramide, with `n` = barsCount and `x = phase x n`:
+
+- bar `k = clamp(floor(x), 0, n - 1)`, fraction `f = x - k`; `f` becomes `1 - f` on
+  odd bars, and again when `n` and the frame number are both odd;
+- cross-bar coordinate `c = k`, or `c = x` with `isSmoothMajor` and `n > 1`; without
+  `barsOneWay`, `c` becomes `(n - 1) - c` on odd frames;
+- along the bar the beam is at `(2f - 1) x width`, across at `((n - 1)/2 - c) x
+  barHeight`; `rowMajor` makes the bar the azimuth axis, otherwise the elevation
+  axis; the centre and `centerElevation` are added and the angles wrapped to
+  (-pi, pi];
+- box: both ends on one bar give [min, max] along it; on adjacent bars the box runs
+  to the turning edge (+width after an even bar, -width after an odd one); two or
+  more bars apart give the full width. Across: [min, max] of the two ends.
+
+Cone: the beam circles the centre once per frame at a radius of **sin(width)**
+radians: azimuth = centre - r cos(2 pi phase), elevation = centre + centerElevation
+- r sin(2 pi phase). Its box is the bounding box of the arc.
+
+Raster phase of a direction `1436aab40(direction, pattern, centre, frame)`, the
+inverse: pyramide takes the nearest bar (`floor(c + 0.5)`, or `floor(c)` with
+`isSmoothMajor`), clamps the position along it to the bar, and returns `(k + f) / n`
+with the same reversals; cone returns `(atan2(d_el, d_az) + pi) / (2 pi)`.
+
+Keeping inside the gimbal (`off` = the yaw and pitch that stabilisation took out,
+section 7.7): `1436af190(off, pattern, centre)` clamps the centre so that the whole
+zone fits, azimuth to [azMin + half, azMax - half] and elevation to [elMin + half -
+centerElevation, elMax - half - centerElevation], both measured after subtracting
+`off`; `1436a79e0` clamps a single direction to the limits the same way. The
+centre actions 0x26 and 0x27 each run `1436af190` after setting their angle, with
+the owner's rotation at the tick time.
+
+Cylinder and target patterns are not used by the fleet (682 pyramide, 54 cone, 152
+none) and were not transcribed.
 
 Globals (`config/gameplay.blk`, block `radar`, loader `143694530`; installed values):
 `scanInScanZoneOnly` true (`14805fdb9`), `targetSearchBeamWidthMult` 2.0
@@ -464,7 +491,8 @@ On success a targetDetected (7) record is queued:
 | `+0x84` | Pattern index |
 
 Measurement error: 1-D gradient noise (permutation table `148053f60`, gradients
-`148054770`) evaluated at `(seed_k * 146ca5c80 + t) * radarErrorSpeed` (0.15,
+`148054770`; the engine tables with fixed seed `42c5ffb1`, generator `143580e30`,
+recovered for the seeker work) evaluated at `(seed_k * 60 + t) * radarErrorSpeed` (0.15,
 `14805fdc0`) for azimuth, elevation and range; amplitude `radarErrorGain` (7.5,
 `14805fdc4`) x `angularAccuracy` (`signal+0x10`) or `distanceAccuracy`
 (`signal+0x14`). The seeds come from the kernel result (per-object values).
@@ -509,31 +537,48 @@ Parameters: three filter blocks, `dirFilter` (`+4`), `distFilter` (`+0x2c`),
 pair, [6] `accelLimTimeOut`, [7..8] `accelLim` pair, [9] 1 / `inertialTimeMax`
 (`limTimeOut` is the fallback for both time-outs).
 
-Gains are step-independent: with `n = min(elapsed x (1/dt), 10)` (10 = `1472ab004`),
-`alpha_eff = 1 - (1 - alpha)^n` and `betta_eff = 1 - (1 - betta)^n` (power routine
-`146c6e9a0`); `n <= 0` gives gains of 1. A limit that is not yet active is 2.1e9
-(`1472a92b4`).
+Gains depend on the interval, not on the step: with `n = min(elapsed x (1/dt), 10)`
+(10 = `1472ab004`), `alpha_eff = 1 - (1 - alpha)^n` and
+`betta_eff = 1 - (1 - betta)^(n^2)` (power routine `146c6e9a0`; note the square);
+`n <= 0` gives gains of 1. A limit that is not yet active is 2.1e9 (`1472a92b4`).
 
 1. A record whose start time is not before the measurement is **initialised** from
-   the measurement (angles, range, speed, id, pose, rates from `1436af3c0`) and the
-   update succeeds.
-2. Otherwise the state is predicted to the measurement time and three tests run in
-   this order: radial speed, range, direction. For each, with
-   `k = min(1, coasted time x 1/inertialTimeMax)` and `limit = pair[0] + (pair[1] -
-   pair[0]) x k`, active only once the filter has run longer than its time-out:
-   `d = betta_eff x innovation / elapsed` must satisfy `|d| < accelLim x elapsed`
-   and `|rate + d| < rateLim`. (Direction uses the vector form of both; its limits
-   are multiplied by the predicted range.)
-3. All three pass: the state is corrected (alpha on the value, beta on the rate), the
-   coasted time and the rejected byte are cleared, **the record's id becomes the
-   measurement's id**, and the pose and time are refreshed.
-4. Any test fails: the rejected byte is set, nothing else changes, and the caller
-   coasts the record instead (`1436bfe50`).
-
-`compensateErrorForTracking` (`14805fee1`, installed true) removes the stored error
-values from the state before the update and adds the new ones after it;
-`interpolationForSanityCheck` (`14805fee0`, installed true) selects how the coasted
-time enters the tests.
+   the measurement: angles, range, speed, id, pose, start time. Its rates assume the
+   target has no velocity across the line of sight: target velocity = (owner velocity
+   . d - measured speed) x d, turned into rates by `1436d2350`.
+2. Otherwise, with `compensateErrorForTracking` (`14805fee1`, installed true), the
+   stored error values are first taken out of the record's angles and range and the
+   new ones out of the measurement.
+3. State at the record time, all relative to the antenna position `P0` stored in the
+   record: line of sight `d`, target velocity `V` (from the rates), `Vr = V . d`,
+   `Vt = V - Vr d`, target radial speed `s = speed - owner velocity . d`, its rate
+   `a`. Measurement: world point `Pm` and target radial speed `sm` (`1436af3c0`
+   with the measurement's own pose).
+4. Interval `dt = measurement time - record time`. Unless the last measurement was
+   rejected and `interpolationForSanityCheck` (`14805fee0`, installed true) is off,
+   the state is first taken back by the coasted time `c`: `dt += c`, range
+   `r0 = range - c Vr`, cross offset `T0 = -c Vt`, `s -= c a`. So the tests span the
+   whole interval since the last accepted measurement.
+5. Three tests in this order, each with `k = min(1, c x 1/inertialTimeMax)`,
+   `limit = pair[0] + (pair[1] - pair[0]) x k`, a limit being active only once the
+   filter is older than its time-out:
+   - radial speed: `e = sm - (s + a dt)`, `da = betta_eff x e / dt`; needs
+     `|da| < accelLim x dt` and `|a + da| < rateLim`;
+   - range: `e = (Pm - P0) . d - (r0 + Vr dt)`, `dv = betta_eff x e / dt`; needs
+     `|dv| < accelLim x dt` and `|Vr + dv| < rateLim`;
+   - direction: `E = (Pm - P0) - ((Pm - P0) . d) d - (T0 + Vt dt)`,
+     `dV = betta_eff x E / dt`; needs `|dV| < accelLim x r x dt` and
+     `|Vt + dV| < rateLim x r`, with `r` the corrected range below (the direction
+     limits are angular, so they are multiplied by range).
+6. All pass: new range `r = r0 + Vr dt + alpha_eff x e_range`; new position
+   `P0 + (T0 + Vt dt) + r d + alpha_eff x E`; new velocity `(Vt + dV) + (Vr + dv) d`;
+   new radial speed `s + a dt + alpha_eff x e_speed`, rate `a + da`. The record takes
+   the pose of the call, is rewritten from that world state (`1436afa70`), gets the
+   measurement's widths and error values (added back to angles and range), **the
+   measurement's id**, class and time; coasted time and the rejected byte are
+   cleared.
+7. Any test fails: the rejected byte is set, the error values are put back, nothing
+   else changes, and the caller coasts the record instead (`1436bfe50`).
 
 ### 7.4 Coasting: extrapolateTargetsOfInterest (0x17), `1436bfe50`, `1436bff30`
 
@@ -596,16 +641,37 @@ files that illuminate; `pauseMax` 20 s (66 uses) or 30 s (44).
 
 - Radar frame `1436a3e90(ctx, owner rotation, config, scan state, out)`: with no
   pattern selected the frame is the owner's rotation; otherwise
-  `1436a7110(owner rotation, pattern, centre +0x553c, +0x5544, owner stabilisation
-  flag 14067b8d0, turret angle)`. The turret angle is 0 for the fleet (no radar has a
-  turret index, `current-radar-connected.md`). `1436a7110` splits the owner rotation
-  into heading, pitch and roll, holds the frame level within the pattern's
-  `pitchStabLimit` / `rollStabLimit` / `yawStabLimit` (pattern `+0x14..+0x1c`,
-  `pitchStabMandatory` `+0x20`) and returns the gimbal box; its arithmetic is
-  vectorised and was not transcribed.
-- `1436af3c0(pose, record)`: world point = antenna position + range x (frame rotated
-  by azimuth then elevation); target radial speed = record speed - direction . owner
-  velocity.
+  `1436a7110(owner rotation, pattern, centre +0x553c, toggle +0x5544, owner flag
+  14067b8d0, turret angle)`. The turret angle is 0 for the fleet (no radar has a
+  turret index, `current-radar-connected.md`).
+- `1436a7110`, with the owner's heading, pitch and roll (heading about the vertical,
+  then pitch, then roll about the forward axis) and limits in degrees:
+  - roll: always; `rollOut = clamp(roll, -rollStabLimit, +rollStabLimit)`;
+  - pitch: only with the pilot's stabilisation toggle `+0x5544` or the pattern's
+    `pitchStabMandatory`, and `pitchStabLimit` > 0.01:
+    `pitchOut = clamp(pitch, centreEl - limit, centreEl + limit)`; when the owner
+    flag is set and limit + elevation half-extent < 89.43 deg, `-pitchOut` is also
+    kept inside [elMin + half - centerElevation - centreEl, elMax - half -
+    centerElevation - centreEl];
+  - frame = rotation(heading, pitch - pitchOut, roll - rollOut);
+  - yaw: with `yawStabLimit` > 0.01, `yawOut = clamp(heading of that frame, -limit,
+    +limit)`; when the owner flag is set and limit + azimuth half-extent < 179.43
+    deg it is also kept inside [azMin + half - centreAz, azMax - half - centreAz];
+    the frame is then turned by `-yawOut` about its own vertical axis;
+  - outputs: the frame, and (`yawOut`, `pitchOut`) in radians for the clamps of
+    section 5.
+  The toggle `+0x5544` is 0 after reset and is flipped by the pilot command
+  stabilizationSwitch (`1436aff60`, airborne owners only). So without that command
+  the scan frame follows the aircraft's pitch and is levelled in roll only. In the
+  fleet `pitchStabMandatory` is set on 9 patterns and `yawStabLimit` (180) on 9;
+  `rollStabLimit` is 180 on 216 patterns, 70 on 170, 120 on 41, 90 on 37.
+- `1436af3c0(pose, record)`: world point = antenna position + range x direction,
+  direction = frame x (cos el cos az, sin el, -cos el sin az) with x forward, y up,
+  z right; target radial speed = record speed - direction . owner velocity.
+- Event records reach the actions through `1436a56c0`, which lays them out in the
+  frame argument: an update event gives the owner pose at both tick times
+  (`frame+0x10..` for t0 and t1, and the t1 pose again at `frame+0x7c..`, which is
+  the block the track code reads); a detection carries the pose of its tick there.
 
 ### 7.8 Track-while-scan (actions 0x16, 0x18, 0x19)
 
@@ -649,7 +715,9 @@ selected, the gates are rescaled to the pattern period `P` clamped to `timeLimit
     stored squared, installed 3 m);
   - speed test: |predicted radial speed - measured| <= `dopplerSpeedGateRange[0] +
     (range[1] - range[0]) x clamp(age / dopplerSpeedGateMaxTime, 0, 1)`;
-  - the nearest track passing both wins.
+  - the nearest track passing both wins (at equal distance the later track in 0x16;
+    in 0x19 each track takes its nearest free candidate, the earlier one at equal
+    distance).
 - No match, and not `onlyExisting`: a new track, after eviction if the list holds
   `min(limit, 32)` tracks.
 
@@ -761,18 +829,17 @@ builds.
 
 | Row | State (also written into `MECHANICS-RECOVERY.md` on this branch) |
 | --- | --- |
-| RAD-02 (launcher radar) | PARTIAL, narrowed. Recovered: scheduler, event machine, action table, scan clock and raster, detection path, brightness test, clutter mode, track records, filter logic, loss rule, track-while-scan matching and eviction, designation inputs, illumination. Open: the items below. |
+| RAD-02 (launcher radar) | RECOVERED. Scheduler, event machine, action table, scan clock and raster, detection path, brightness test, measurement error, clutter mode, track records, filter, loss rule, track-while-scan matching and eviction, stabilised frame, designation inputs, illumination; the arithmetic checked against the game's routines (section 11). What stays outside is listed below. |
 | RAD-12 (source names) | RECOVERED. Radar side in section 9; receiver side in the sibling thread's warning write-ups. |
 | LCH-02 (what the launcher must maintain) | RECOVERED. A track, the illumination state and the published rows; sections 7 and 8 with `recovery-launcher-handover.md`. The frame arithmetic is counted under RAD-02. |
 
 Not read to the end (addresses are the continuation targets):
 
-1. Vectorised arithmetic, located and described but not transcribed: stabilisation
-   `1436a7110`, raster phase of a direction `1436aab40`, beam box for cylinder / cone
-   / target in `1436a6370`, centre clamp `1436af190`, state correction and
-   back-conversion in `1436beb60` / `1436afa70`, initial rates `1436d2350`,
-   designation direction in `1436aff60`. These are the pieces to pin by running the
-   game's routines under emulation.
+1. Not checked under emulation, read only: the identity-matching arm of the
+   track-while-scan actions, the designation direction conversion in `1436aff60`,
+   the conversion between pattern frames `1436d27b0`, the turret arm of the frame,
+   and the glue of action 2 around the kernel (candidate list, packet fields). The
+   kernel `144145740` itself belongs to the seeker work.
 2. Display side: contact list (actions 0x10, 0x11), selected contact (0x1c..0x1e),
    cue actions 0x1f..0x25, elevation centre 0x27 beyond its sources, designation
    publishing 0x34..0x37, mode-name and scope actions. They decide what the pilot
@@ -784,5 +851,54 @@ Not read to the end (addresses are the continuation targets):
    work has them "ported and test-prepared separately"; they are the ones the
    aircraft radar uses).
 5. The naming of the ten difficulty bytes (6.3) rests on order and use.
-6. Nothing was executed. Numerical identity needs the emulation oracles the seeker
-   work uses.
+6. The model used for the checks is in double precision; the game computes in single
+   precision with its own sine and cosine. Agreement is to rounding (section 11), not
+   bit for bit. A port that must be bit-identical needs the instruction-level
+   lifting the seeker work uses.
+
+## 11. Checked against the game's own routines
+
+Tools (this branch, `fm-port/seeker-cm/tools/`):
+
+- `radar_emu.py`: maps the installed executable lazily into a private emulator and
+  calls any routine of it; world services a routine reaches for (the owner object,
+  the unit registry flag, radar altitude) are replaced by fixed answers. No game
+  process is involved.
+- `launcher_radar_model.py`: the reading of sections 5 to 8 written out as a
+  reference model.
+- `launcher_radar_check.py`: feeds the same random inputs to both and reports the
+  largest difference. Run: `launcher_radar_check.py --n 3000 --json <file>`.
+
+Batch of 2026-12-14, 3,000 cases per check, seed 1, all 19 checks without a
+disagreement (summary in `outputs/launcher-radar/check-summary.json`, 6 kB, not in
+git):
+
+| Check | What ran in the emulator | Result |
+| --- | --- | --- |
+| point, state, set, coast | `1436af3c0`, `1436bff30`, `1436afa70`, `1436bfe50` | angles within 3e-5 rad, range within 3e-5 relative |
+| filter | `1436beb60`, both switches in every combination | 3,000 accept / reject / start decisions identical; state within rounding |
+| frame | `1436a7110`, all stabilisation combinations | quaternion within 1e-6 (also 20,000 cases) |
+| beam, phase, clamp | `1436a5e90`, `1436a6370`, `1436aab40`, `1436af190`, `1436a79e0`; pyramide, cone, none | within 1e-6 rad |
+| track | interpreter `1436b1170`: actions 0x15, 0x26, 0x27, 0x29, 0x2a, 0x17 on one track | outcome identical; centre and gates follow the track |
+| tws | interpreter: action 0x16, gate matching, with and without period scaling | choice of track identical in 3,000 cases |
+| tws_batch | interpreter: action 0x19 over a candidate list | assignment identical in 3,000 cases (7,600 candidates) |
+| clear | interpreter: action 0x14 | kept tracks, active index, selected id and event identical |
+| illumination | interpreter: actions 0x2e, 0x2f, 0x30 in random sequences | state identical in 6,000 steps |
+| priority | `1436be6a0`, `1436be7c0` | score and victim identical |
+| brightness | the display-test instructions of action 2 with supplied sums | decision identical; values within 2e-7 |
+| noise | the measurement-error instructions of action 2 with the engine tables | within 5e-5 of the amplitude |
+| steps | scheduler `1430fbf30` with a recording sensor | intervals and clock identical; never more than five steps |
+| events | dispatch `1436a3280` and tick `1436a3580` on hand-built state machines | first matching transition only, templates before actions, inactive machines skipped except for init, raised events handled before waiting ones |
+
+Rounding. Rates are differences of positions tens of kilometres from the origin
+divided by a 1/48 s interval; in single precision that alone is worth up to 0.4 m/s
+of range rate, which is the largest difference seen. Two candidates or tracks at
+exactly the same distance are separated by that rounding, so the checks avoid exact
+ties.
+
+What the checks changed in this document: the betta gain uses the square of `n`
+(7.3); a cone pattern's radius is sin(width) (5); a targetInSight event carries one
+phase and a frame number, not two phases (5); the stabilisation rule, including that
+pitch is levelled only with the pilot's toggle or a mandatory pattern (7.7); the
+centre is clamped into the gimbal after each centre action (5).
+
