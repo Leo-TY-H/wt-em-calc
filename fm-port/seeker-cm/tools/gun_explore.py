@@ -11,7 +11,7 @@ every field read in the supplied objects (gun, params, owner and the argument bl
 every .data global read, and the gun bytes the run changed. Calls are skipped (result 0)
 unless their target is listed in EXECUTE, so the log shows what a port has to supply.
 
-Usage: gun_explore.py [--execute ADDR,ADDR...] [--set OBJ+OFF=HEXBYTES ...] [--quiet]
+Usage: gun_explore.py [--execute ADDR,ADDR...] [--set OBJ+OFF=HEXBYTES ...] [--ptr OBJ+OFF=OBJ ...] [--quiet]
 Nothing here is a port or a comparison; the instructions remain the authority.
 """
 import struct
@@ -33,6 +33,8 @@ OBJECTS = {  # name: (base, size)
     'arg5': (0x300033000, 0x200), 'registry': (0x300034000, 0x400), 'seed': (0x300035000, 0x10),
     'world': (0x300040000, 0x2000), 'settings': (0x300050000, 0x1000), 'config': (0x300060000, 0x4000),
     'heap': (0x300070000, 0x10000),
+    'aux0': (0x300200000, 0x4000), 'aux1': (0x300210000, 0x4000), 'aux2': (0x300220000, 0x4000),
+    'aux3': (0x300230000, 0x4000), 'aux4': (0x300240000, 0x4000), 'aux5': (0x300250000, 0x4000),
     'stack': (0x300100000, 0x40000),
 }
 STOP = 0x3000f0000
@@ -193,6 +195,10 @@ def main():
             execute |= {int(v, 16) for v in args[i + 1].split(',')}
         if a == '--set':
             sets.append(args[i + 1])
+        if a == '--ptr':
+            target, name = args[i + 1].split('=')
+            base_name, off = target.split('+')
+            sets.append('%s+%s=%s' % (base_name, off, struct.pack('<Q', OBJECTS[name][0]).hex()))
     e = Explore(execute)
     gun, params, owner = (OBJECTS[k][0] for k in ('gun', 'params', 'owner'))
     # 1. the game's own constructor: gun, params, owner (1413ddf20; base 141447540 is a leaf)

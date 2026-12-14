@@ -168,6 +168,46 @@ Open: what `[147bbde80]+35` is and its value in a session (it matters for the gu
 that are not `separate`: 14 of the 253 common mounts); the two `+642` writers
 (`1413ec9c0`, `1413ece40`, vtable slots `+18` and `+20`).
 
+## 4b. The shot path as the game runs it (exploration, in work)
+
+`tools/gun_explore.py` runs the game's constructor and then the per-gun update
+`1413e34d0` in Unicorn on a gun with one pending request, skipping calls and logging
+what is touched. What it has shown so far, each read from the instructions it reached:
+
+- **Caller** (`140e4803f..140e4816f`): `update(gun, &a2, &a3, &a4, &a5, controller+2d0,
+  dt, gate, time, &seed, flag, 1.0)`. `a3` holds doubles the update narrows to floats
+  into `gun+690..698`; `a4` and `a5` are float triples read by the body. `gate` is
+  `sample < owner+1030` with the per-weapon sample of `weapon_random.h`.
+- **Update `1413e34d0`**: returns at once unless `flag` or `gun+5b9`; subtracts `dt`
+  from `gun+8d0`; calls the status refresh; sets `gun+8cc` from the world time speed;
+  cools `gun+314` by gameparams `tankGunTemperature.x * dt` (floor 0); reads
+  gameparams `fieldRepairValue`. Globals: world `147bbe898` (`+1d4`), settings
+  `147bbde80` (`+1b`, `+373`), gameparams `147bc0780`.
+- **Deadline event**: when `time - dt <= gun+648 <= time` it allocates a 16-byte
+  delayed call (vtable `146cd4e30`, the owner's entity id; source line "gun.cpp(1461)")
+  and queues it at `148039368` (`1430d6670`). What that call does when the queue
+  runs it is still to be followed.
+- It then calls the damage getter `14144d6d0` twice, `14166e130`, `14144ee60` and the
+  body `1413e6310`.
+- **Body `1413e6310`**: for an aircraft owner it reads a float at `[owner+10a8]+cdc`
+  (default 1.0 without an owner); returns unless `time >= gun+648`; skips the shot
+  when `gun+328` is set or `gun+329` is clear; reads `owner+f90`, `owner+1098`,
+  `params+24/+25`, the seed, `147bc86d3`; calls `14144d6d0` and `1404ecc60`
+  (`out, a2, a3, scale`).
+- **Ammunition entry** (`1413e71b5..1413e7285`): in the selected group
+  (`params+b0 + 0xa0*group`) the entry index is `sequence(+88) % max(count(+0), 1)`;
+  entries are 8-byte pointers inline at `+8` (a separate array from 9 entries on);
+  an entry is `{base id, override id}` and the override is used unless it is −1.
+  The id selects a property record in the registry `147bac950` (`147bac9b8` for a
+  negative id): chunk `(id & 0x7fffffff) >> 27`, index `id & 0x7ffffff`, chunk size
+  `0x80 << chunk`, bound `+60`.
+- With a property record: `1413df650` (vtable `+a8`), then the owner notification
+  `140fccd30(owner, gun, a8, time, &frame, &velocity, seed*, token, result, float, 0, 0)`
+  with `token = group << 4 | entry & 15`; the shot is skipped when the record's
+  `+160` is non-null and gameparams `+245c` is set.
+- **Shot**: `1413e7ba0(gun, &frame, &velocity, scale, time, dt, a8, float, gate,
+  flag, seed*)`.
+
 ## 5. Status
 
 Working notes; nothing here is a checklist row. The fields of section 1 are settled.
