@@ -21,6 +21,8 @@ import gun_lift
 TRACE = ','.join('%x' % a for a in gun_lift.FUNCTIONS if a not in gun_lift.LEAF)
 LEAVES = ','.join('%x' % a for a in gun_lift.LEAF)
 SCENARIOS = {
+    'register': ['--register', '10,2', '--entry-register'],
+    'registered': ['--register', '10,2'],        # release after the game's own registration
     'release': [],
     'idle': ['--set', 'gun+528=00', '--set', 'gun+52a=00', '--set', 'gun+630=00000000'],
     'empty_stock': ['--set', 'params+130=0000000000000000', '--set', 'gun+2c0=0000'],

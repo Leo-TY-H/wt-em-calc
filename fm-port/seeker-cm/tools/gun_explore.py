@@ -12,7 +12,7 @@ every .data global read, and the gun bytes the run changed. Calls are skipped (r
 unless their target is listed in EXECUTE, so the log shows what a port has to supply.
 
 Usage: gun_explore.py [--execute ADDR,ADDR...] [--set OBJ+OFF=HEXBYTES ...] [--ptr OBJ+OFF=OBJ ...]
-       [--gset ADDR=HEXBYTES ...] [--gptr ADDR=OBJ ...] [--trace ADDR,ADDR...] [--path FILE] [--cover FILE] [--dump DIR] [--quiet]
+       [--gset ADDR=HEXBYTES ...] [--gptr ADDR=OBJ ...] [--trace ADDR,ADDR...] [--path FILE] [--cover FILE] [--dump DIR] [--register KIND,INDEX [--entry-register]] [--quiet]
 Nothing here is a port or a comparison; the instructions remain the authority.
 """
 import struct
@@ -298,15 +298,38 @@ def main():
         for page in list(e.initial):  # presets were stored after the page was first mapped
             e.initial[page] = bytes(e.m.mem_read(page, 0x1000))
         start_objects.update({name: e.image(name) for name in OBJECTS})
+    register = None
+    for i, a_ in enumerate(args):
+        if a_ == '--register':  # KIND,INDEX: register the gun with the controller (aux8) first
+            register = [int(v) for v in args[i + 1].split(',')]
+    entry, entry_regs, entry_stack = UPDATE, None, None
+    if register:
+        controller, lists = OBJECTS['aux8'][0] + 0x2d0, OBJECTS['aux9'][0]
+        e.m.mem_write(controller, bytes(0x500))
+        for field, where_, capacity in ((0x38, 0, 16), (0x50, 0x100, 16), (0x80 + 0x18 * register[0], 0x200, 16), (0x2c0 + 0x18 * 14, 0x300, 16)):
+            e.m.mem_write(controller + field, struct.pack('<QQII', lists + where_, 0, 0, capacity))
+        e.m.mem_write(controller + 0x68, struct.pack('<QQ', lists + 0x400, lists + 0x400 + 0x18 * 24))
+        e.m.mem_write(lists, bytes(0x800))
+        ids = OBJECTS['registry'][0] + 0x200
+        e.m.mem_write(ids, struct.pack('<3i', -1, -1, -1))
+        entry_regs = {'rcx': controller, 'rdx': 14, 'r8': register[0], 'r9': register[1]}
+        entry_stack = [ids, 3, gun]
+        if '--entry-register' in args:  # the registration itself is the compared run
+            entry = 0x1414cffc0
+        else:
+            error, rip = e.start(0x1414cffc0, entry_regs, entry_stack)
+            print('registration: error %s, gun ids %s' % (error, struct.unpack('<4i', bytes(e.m.mem_read(gun + 0x10, 16)))))
+            e.calls.clear(); e.reads.clear(); e.globals.clear()
     before = e.image('gun')
     path_file = None
     for i, a_ in enumerate(args):
         if a_ == '--path':  # write the executed instructions of the traced routines, in address order
             path_file = args[i + 1]
             e.path = []
-    stack = [OBJECTS['arg5'][0], OBJECTS['registry'][0], struct.pack('<fI', step, 0), 0,
+    stack = entry_stack if entry != UPDATE else [OBJECTS['arg5'][0], OBJECTS['registry'][0], struct.pack('<fI', step, 0), 0,
              struct.pack('<fI', time, 0), OBJECTS['seed'][0], 1, struct.pack('<fI', 1.0, 0)]
-    error, rip = e.start(UPDATE, {'rcx': gun, 'rdx': OBJECTS['arg2'][0], 'r8': OBJECTS['arg3'][0], 'r9': OBJECTS['arg4'][0]}, stack, prepared=snapshot)
+    regs = entry_regs if entry != UPDATE else {'rcx': gun, 'rdx': OBJECTS['arg2'][0], 'r8': OBJECTS['arg3'][0], 'r9': OBJECTS['arg4'][0]}
+    error, rip = e.start(entry, regs, stack, prepared=snapshot)
     print('update: error %s, stopped at %x (%s)' % (error, rip, 'returned' if rip == STOP else 'inside'))
     for rip_, address, size, access in e.wild[:6]:
         print('  wild access at %x: address %x size %d' % (rip_, address, size))
@@ -361,7 +384,7 @@ def main():
         data_pages = sorted(p_ for p_ in e.initial if e.im.section(p_) != '.text')
         sp = OBJECTS['stack'][0] + OBJECTS['stack'][1] - 0x2000
         regions = [(OBJECTS[n][0], start_objects[n], 1) for n in OBJECTS] + [(p_, e.initial[p_], 1) for p_ in data_pages]
-        (dump / 'start.bin').write_bytes(struct.pack('<5Q', gun, OBJECTS['arg2'][0], OBJECTS['arg3'][0], OBJECTS['arg4'][0], sp) + pack(regions))
+        (dump / 'start.bin').write_bytes(struct.pack('<6Q', entry, regs['rcx'], regs['rdx'], regs['r8'], regs['r9'], sp) + pack(regions))
         final = [(OBJECTS[n][0], e.image(n), 1) for n in OBJECTS] + [(p_, bytes(e.m.mem_read(p_, 0x1000)), 1) for p_ in data_pages]
         (dump / 'final_original.bin').write_bytes(pack(final))
         (dump / 'calls_original.txt').write_text(''.join('%x %x\n' % (s, t_ or 0) for s, t_, run in e.calls if run is False or isinstance(run, str)))

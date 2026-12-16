@@ -18,14 +18,14 @@ using namespace wt_sensor::gun_lift;
 static bool read_exact(FILE* f,void* p,size_t n){return std::fread(p,1,n,f)==n;}
 int main(int argc,char** argv){
     if(argc!=4)return 2;FILE* f=std::fopen(argv[1],"rb");if(!f)return 2;
-    U64 start[5];unsigned count;if(!read_exact(f,start,40) || !read_exact(f,&count,4))return 3;
+    U64 start[6];unsigned count;if(!read_exact(f,start,48) || !read_exact(f,&count,4))return 3;
     std::vector<Region> regions(count);std::vector<std::vector<U8>> data(count);
     for(unsigned j=0;j<count;++j){U64 base,size;unsigned writable;if(!read_exact(f,&base,8) || !read_exact(f,&size,8) || !read_exact(f,&writable,4))return 3;
         data[j].resize(size);if(!read_exact(f,data[j].data(),size))return 3;regions[j]=Region{base,data[j].data(),size,writable!=0};}
     std::fclose(f);
     Machine m;m.regions=regions.data();m.region_count=count;m.instruction_limit=3000000;
-    m.g[1]=start[0];m.g[2]=start[1];m.g[8]=start[2];m.g[9]=start[3];m.g[4]=start[4];
-    bool ok=gun_update(m);
+    m.g[1]=start[1];m.g[2]=start[2];m.g[8]=start[3];m.g[9]=start[4];m.g[4]=start[5];
+    bool known=false,ok=lowered(m,start[0],known);if(!known)return 4;
     f=std::fopen(argv[2],"wb");if(!f)return 2;std::fwrite(&count,4,1,f);
     for(unsigned j=0;j<count;++j){unsigned writable=1;std::fwrite(&regions[j].base,8,1,f);std::fwrite(&regions[j].size,8,1,f);std::fwrite(&writable,4,1,f);std::fwrite(data[j].data(),1,data[j].size(),f);}
     std::fclose(f);

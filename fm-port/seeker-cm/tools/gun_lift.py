@@ -36,6 +36,7 @@ FUNCTIONS = {
     0x141448ff0: 'gun_attachment', 0x14144a020: 'gun_attachment_frame', 0x14143bee0: 'rocket_event',
     0x1414374d0: 'launch_event', 0x14143bf00: 'rocket_factory', 0x141439a30: 'rocket_create',
     0x141437c10: 'projectile_setup', 0x141439410: 'launch_notify', 0x1413deea0: 'gun_count_down',
+    0x1414cffc0: 'controller_register_gun',
     # small gun methods the routines above call
     0x1413df650: 'gun_method_a8', 0x14144d6d0: 'gun_damaged', 0x14144ee60: 'gun_model_available',
     0x1404ecc60: 'frame_blend', 0x14144ac70: 'gun_emitter_bits', 0x140fdebd0: 'owner_float',
