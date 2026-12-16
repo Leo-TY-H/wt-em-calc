@@ -83,6 +83,14 @@ So a flare or chaff released by the player's own aircraft advances the shared st
 draw and the Rocket resets of that shot. On the direct path only, the flag is cleared
 when owner `+0x58 & 5` equals 1 and the gun timers exceed the time.
 
+**Correction, 2026-12-15.** Properties `+0x160` is **null** for countermeasures: the game's
+loader, run on all 24 flare and chaff definitions, leaves it zero
+(`cm-rocket-properties.bin`). The reading above, that it stands for the `rocket` block, was
+wrong. So `1413e6310` does not return after sending: it calls `1413e7ba0` itself, with the
+incoming flag, and the notification's call is not taken. The draw count is unchanged. A whole
+release run from the game's instructions advances the stream by five steps: record, constructor
+reset, property bind reset, and the two of the tail.
+
 ## 3. End of life — `1402fde40` → `1402fbd90` → `140beb830`
 
 Ordinary expiry (`moveRockets 140308040`, call `14030847a`) passes material −1 and the

@@ -23,6 +23,10 @@ LEAVES = ','.join('%x' % a for a in gun_lift.LEAF)
 SCENARIOS = {
     'register': ['--register', '10,2', '--entry-register'],
     'registered': ['--register', '10,2'],        # release after the game's own registration
+    # a flare and a chaff round with the records the game's loaders produce: the whole chain
+    'flare': ['--register', '10,2', '--create', '--real', '9'],
+    'chaff': ['--register', '10,2', '--create', '--real', '10'],
+    'last_round': ['--register', '10,2', '--create', '--real', '9', '--set', 'params+130=0100000001000000', '--set', 'gun+2c0=0100'],
     'release': [],
     'idle': ['--set', 'gun+528=00', '--set', 'gun+52a=00', '--set', 'gun+630=00000000'],
     'empty_stock': ['--set', 'params+130=0000000000000000', '--set', 'gun+2c0=0000'],

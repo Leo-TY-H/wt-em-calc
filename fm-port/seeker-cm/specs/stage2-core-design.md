@@ -246,3 +246,15 @@ block as images) and every service's answer.
 
 The command path of slice 1 is the exception until the weapon controller's trigger-14
 branch is lowered or its struct fields are mapped onto the gun image.
+
+### State on 2026-12-15
+
+44 routines are lowered (registration, constructor, reset and property binding added).
+Twelve scenarios equal the emulated original, among them a flare, a chaff round and the last
+round with the game's loaded records. Allocator, `memset` and `memmove` are real services.
+Services that still answer nothing on that path and need a binding or a proof of no effect:
+setup children `14142ea50`, `141416040`, `141424cf0` (body, motor and frame state), terrain
+height `140fba740`, event delivery and registration `1405ee490` (which lead to the count
+notification and the active decoy), the delayed call `1430d6670`, dispersion `1413e1110`,
+sine and cosine, and admission `1413e18f0` at the end of the body. The loader's parameter
+block is still hand-set for the fields the run reads.

@@ -37,6 +37,9 @@ FUNCTIONS = {
     0x1414374d0: 'launch_event', 0x14143bf00: 'rocket_factory', 0x141439a30: 'rocket_create',
     0x141437c10: 'projectile_setup', 0x141439410: 'launch_notify', 0x1413deea0: 'gun_count_down',
     0x1414cffc0: 'controller_register_gun',
+    # the decoy object: constructor, reset, property binding
+    0x14141d8e0: 'shell_construct', 0x14141de80: 'shell_reset', 0x1414174a0: 'rocket_bind_properties',
+    0x1414197e0: 'rocket_method_a', 0x141419950: 'rocket_method_b',
     # small gun methods the routines above call
     0x1413df650: 'gun_method_a8', 0x14144d6d0: 'gun_damaged', 0x14144ee60: 'gun_model_available',
     0x1404ecc60: 'frame_blend', 0x14144ac70: 'gun_emitter_bits', 0x140fdebd0: 'owner_float',
@@ -82,13 +85,15 @@ class GunLower(Lower):
             get = lambda i: self.scalar(ins, o[i])
             vec = lambda i: self.vector(ins, o[i])
             put = lambda v: self.store(ins, o[0], v)
-            if k == 'nop':
+            if k in ('nop', 'cld'):
                 return ''
             if any(op.type == cs.x86.X86_OP_MEM and op.mem.segment for op in o):
                 return self.stop(ins, 'segment')
             if k.startswith('lock '):
                 # one thread runs the core, so a locked operation is the plain one
                 k = k[5:]
+            elif k == 'rep stosd':
+                return 'if(!store_dwords(m))return false;'
             elif ins.prefix[0]:
                 return self.stop(ins, 'prefix')
             if k == 'cmpxchg':
@@ -120,9 +125,9 @@ class GunLower(Lower):
                     return f'if(!service(m,{self.integer(target)},{site}))return false;'
                 # through a register or a vtable slot: a lowered routine runs with the game's own
                 # return address on the stack, anything else is a service
-                return ('{U64 target=' + get(0) + f';bool known=false;m.push({self.integer(ins.address + ins.size)});'
-                        + 'bool ok=lowered(m,target,known);if(known){if(!ok)return false;}else{m.pop();'
-                        + f'if(!service(m,target,{site}))return false;' + '}}')
+                return ('{U64 target=' + get(0) + f';if(is_lowered(target)){{bool known=false;m.push({self.integer(ins.address + ins.size)});'
+                        + 'if(!lowered(m,target,known))return false;}'
+                        + f'else if(!service(m,target,{site}))return false;' + '}')
             if k == 'jmp':
                 if o[0].type == cs.x86.X86_OP_IMM:
                     lo, hi = self.current
@@ -248,6 +253,7 @@ class GunLower(Lower):
         for address, name in self.functions.items():
             table.append(f'case {self.integer(address)}:return {name}(m);')
         table.append('default:known=false;return false;}}')
+        table.append('bool is_lowered(U64 target){switch(target){' + ''.join(f'case {self.integer(a_)}:' for a_ in self.functions) + 'return true;default:return false;}}')
         return text.replace('\n}}\n', '\n' + '\n'.join(table) + '\n}}\n')
 
 

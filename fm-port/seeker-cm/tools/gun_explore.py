@@ -12,9 +12,10 @@ every .data global read, and the gun bytes the run changed. Calls are skipped (r
 unless their target is listed in EXECUTE, so the log shows what a port has to supply.
 
 Usage: gun_explore.py [--execute ADDR,ADDR...] [--set OBJ+OFF=HEXBYTES ...] [--ptr OBJ+OFF=OBJ ...]
-       [--gset ADDR=HEXBYTES ...] [--gptr ADDR=OBJ ...] [--trace ADDR,ADDR...] [--path FILE] [--cover FILE] [--dump DIR] [--register KIND,INDEX [--entry-register]] [--quiet]
+       [--gset ADDR=HEXBYTES ...] [--gptr ADDR=OBJ ...] [--trace ADDR,ADDR...] [--path FILE] [--cover FILE] [--dump DIR] [--register KIND,INDEX [--entry-register]] [--create] [--real N] [--quiet]
 Nothing here is a port or a comparison; the instructions remain the authority.
 """
+import json
 import struct
 import sys
 from pathlib import Path
@@ -40,9 +41,11 @@ OBJECTS = {  # name: (base, size)
     'aux3': (0x300230000, 0x4000), 'aux4': (0x300240000, 0x4000), 'aux5': (0x300250000, 0x4000),
     'aux6': (0x300260000, 0x4000), 'aux7': (0x300270000, 0x4000), 'aux8': (0x300280000, 0x4000),
     'aux9': (0x300290000, 0x4000),
+    'decoy': (0x3002a0000, 0x4000),
     'stack': (0x300100000, 0x40000),
 }
 STOP = 0x3000f0000
+ALLOCATE = STOP + 0x118  # slot +18 of the stand-in allocator's vtable at STOP+0x100 range
 
 
 class Explore:
@@ -145,6 +148,21 @@ class Explore:
         except uc.UcError:
             return None
 
+    def library(self, target):
+        """Services with a real effect: allocator vtable slot +18, memset, memmove."""
+        rcx, rdx, r8 = self.reg('rcx'), self.reg('rdx'), self.reg('r8')
+        if target == ALLOCATE:
+            pointer = OBJECTS['heap'][0] + self.heap_used
+            self.heap_used += (rdx + 15) & ~15
+            return pointer
+        if target == 0x146c78a90:
+            self.m.mem_write(rcx, bytes([rdx & 255]) * r8)
+            return rcx
+        if target == 0x146c783f0:
+            self.m.mem_write(rcx, bytes(self.m.mem_read(rdx, r8)))
+            return rcx
+        return None
+
     def code(self, m, address, size, _):
         if not self.tracing or not self.in_traced(address):
             return
@@ -187,6 +205,12 @@ class Explore:
             self.heap_used += size_
             self.calls.append((address, target, 'alloc %d' % size_))
             m.reg_write(x.UC_X86_REG_RAX, pointer)
+            m.reg_write(x.UC_X86_REG_RIP, address + ins.size)
+            return
+        library = self.library(target)
+        if library is not None:
+            self.calls.append((address, target, 'library'))
+            m.reg_write(x.UC_X86_REG_RAX, library)
             m.reg_write(x.UC_X86_REG_RIP, address + ins.size)
             return
         self.calls.append((address, target, run))
@@ -298,6 +322,38 @@ def main():
         for page in list(e.initial):  # presets were stored after the page was first mapped
             e.initial[page] = bytes(e.m.mem_read(page, 0x1000))
         start_objects.update({name: e.image(name) for name in OBJECTS})
+    for i, a_ in enumerate(args):
+        if a_ == '--real':  # the real loaded property, geometry and mass records of one decoy (0..23)
+            packets = Path(__file__).resolve().parents[3] / 'outputs/seeker-cm-recovery/decoy-packets'
+            n = int(args[i + 1])
+            row = json.loads((packets / 'cm-rocket-properties.json').read_text())['profiles'][n]
+            record = (packets / 'cm-rocket-properties.bin').read_bytes()[row['offset']:row['offset'] + 2688]
+            inputs = json.loads((packets / 'ir-cm-inputs.json').read_text())
+            same = next(p_ for p_ in inputs['profiles'] if p_['asset'] == row['asset'] and p_['path'] == row['path'])
+            blob = (packets / 'ir-cm-inputs.bin').read_bytes()
+            part = {r['kind']: blob[r['offset']:r['offset'] + r['bytes']] for r in same['variants'][0]['regions'] if r['kind'] != 'vector'}
+            at = OBJECTS['decoy'][0]
+            e.m.mem_write(at, record)                                   # the registries share one id
+            e.m.mem_write(at + 0x1000, part['geometry128'])
+            e.m.mem_write(at + 0x1100, part['mass_resource72'])
+            for k, (registry, id_, target) in enumerate(((0x147bac950, 1, at), (0x147ba33c0, 1, at + 0x1000), (0x147ba34f0, 1, at + 0x1100))):
+                chunk = at + 0x2000 + 0x400 * k
+                e.m.mem_write(chunk + 8 * id_, struct.pack('<Q', target))
+                e.image_write(registry, struct.pack('<Q', chunk))
+                e.image_write(registry + 0x60, struct.pack('<I', id_ + 1))
+            e.m.mem_write(OBJECTS['aux1'][0], struct.pack('<ii', 1, -1))  # the ammunition entry
+            e.m.mem_write(OBJECTS['world'][0] + 0x400, struct.pack('<Q', OBJECTS['aux5'][0]))  # player controller
+            e.m.mem_write(OBJECTS['world'][0] + 0x3d8, struct.pack('<Q', at + 0x3000))  # level object: +478 water datum 0
+            print('decoy %d: %s %s' % (n, row['asset'].split('/')[-1], '/'.join(map(str, row['path']))))
+    if '--create' in args:  # what the factory 141439a30 needs: allocator and class table
+        table = OBJECTS['registry'][0] + 0x280
+        e.m.mem_write(table, struct.pack('<IIQ', 0x2c8f7a75, 0, 5))  # class key; its index at +8
+        e.image_write(0x14803758c, struct.pack('<I', 0))
+        e.image_write(0x148037590, struct.pack('<Q', table))
+        e.image_write(0x148037598, struct.pack('<Q', table + 8))
+        e.m.mem_write(table + 0x20, struct.pack('<Q', table + 0x30))
+        e.m.mem_write(table + 0x30, b''.join(struct.pack('<Q', STOP + 0x100 + 8 * k) for k in range(12)))
+        e.image_write(0x148036110, struct.pack('<Q', table + 0x20))
     register = None
     for i, a_ in enumerate(args):
         if a_ == '--register':  # KIND,INDEX: register the gun with the controller (aux8) first
@@ -349,7 +405,6 @@ def main():
         print('globals read (%d): %s' % (len(e.globals), ' '.join('%x/%d' % k for k in sorted(e.globals))))
     for i, a_ in enumerate(args):
         if a_ == '--cover':  # merge executed instructions and branch outcomes into a JSON file
-            import json
             import os
             name = args[i + 1]
             data = json.load(open(name)) if os.path.exists(name) else {'instructions': [], 'branches': {}, 'runs': []}

@@ -11,6 +11,9 @@ static std::vector<std::pair<U64,U64>> calls;static U64 heap_base=0x300070000ull
 bool service(Machine& m,U64 target,U64 site){
     calls.push_back({site,target});
     if(target==0x146c07c2cull){U64 size=(m.g[1]+15)&~15ull;m.g[0]=heap_base+heap_used;heap_used+=size;return true;}
+    if(target==0x3000f0118ull){U64 size=(m.g[2]+15)&~15ull;m.g[0]=heap_base+heap_used;heap_used+=size;return true;}
+    if(target==0x146c78a90ull){m.g[0]=m.g[1];return fill_bytes(m,m.g[1],m.g[2],m.g[8]);}
+    if(target==0x146c783f0ull){m.g[0]=m.g[1];return move_bytes(m,m.g[1],m.g[2],m.g[8]);}
     m.g[0]=0;m.x[0]=Vector{};return true;
 }
 } }

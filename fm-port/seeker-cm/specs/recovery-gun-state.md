@@ -234,6 +234,26 @@ Next: bind the checked record builder, factory and notification components at th
 dispatcher's calls, follow the notification into the shot routine's tail, then lower
 the routines.
 
+## 4c. A whole release, with the game's loaded records (2026-12-15)
+
+`1414cffc0(controller+2d0, trigger, kind, weapon index, ids, 3, gun)` registers the gun: it
+fills the flat gun array and the per-trigger table and writes `gun+10` = trigger, `+14`, `+18` =
+weapon index, `+1c` = flat index. Without it the owner's `+408` rejects the launch.
+
+The bullet id of an ammunition entry is one id into parallel registries: Rocket properties
+`147bac950`, geometry `147ba33c0`, mass `147ba34f0`.
+
+With the registration and the real property, geometry and mass records (`gun_explore.py
+--register 10,2 --create --real N`), one update runs the full chain: record, factory
+(allocation, constructor, property binding), setup, event, shot tail. Observed: group count
+10 to 9, sequence 0 to 1, pending and queue 1 to 0, last-shot time set, a Rocket object
+with vtable `146d9b1c0` and kind 3 created, five shared random steps. The synchronized
+count stays, because its decrement is in the notification, which the event delivers; event
+delivery is still a service that answers nothing.
+
+For countermeasures the property record's `+160` is null, so the body always calls the shot
+routine itself (`recovery-rng-and-mass.md` section 2, correction).
+
 ## 5. Status
 
 Working notes; nothing here is a checklist row. The fields of section 1 are settled.
