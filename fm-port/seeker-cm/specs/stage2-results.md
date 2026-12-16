@@ -8,16 +8,15 @@ Reference: the instructions of aces.exe 2.61.0.69, run in Unicorn.
 | Check | Result |
 | --- | --- |
 | Single routines and whole decoy flights, `tools/gun_lowered_batch.py` | 18 of 18 scenarios equal: memory, stack and call list byte for byte. Two of them (`registered`, `second_group`) end at the same fault in both runs, by design of the scenario |
-| Whole ticks from a key script, `tools/cm_engine_check.py` | 8 of 8 jets equal byte for byte at the end: objects, decoys, stack, image pages; mass and drag too |
-| Browser build against native build | same state digests on all 8 |
+| Whole ticks from a key script, `tools/cm_engine_check.py` | 12 of 12 jets equal byte for byte at the end: objects, decoys, stack, image pages; mass and drag too |
+| Browser build against native build | same state digests on all 12 |
 | With the real Gripen flight model (`fm.wasm` of Fly it live), `tools/cm_live_node.mjs` | 600 and 1,200 ticks, no stop |
 
-The jets cover every kind of launcher set in the fleet except two that differ only in
-combination: AV-8B+ (769 ticks, until every decoy is gone), JAS39C, F-15C Baz, J-10A
-killstreak (fixed mix), F-16D Barak II, J-11A, Tornado F.3 late (runs dispensers empty),
-Rafale C F3.
-
-In the first run of the jet check all eight differed in 12 bytes: the position answer of a
+The jets cover all twelve combinations of launcher files in the fleet: AV-8B+ (769 ticks,
+until every decoy is gone), JAS39C, F-15C Baz, J-10A killstreak (fixed mix), F-16D Barak
+II, J-11A, Tornado F.3 late (runs dispensers empty), Rafale C F3, and in shorter runs of
+17 ticks F-16A ADF killstreak, EF-2000A, F/A-18C Finland and J-8F.
+In the first run the first eight jets all differed in 12 bytes: the position answer of a
 mass question that only the test program asked after the flight. The check now asks it on
 both sides, which also compares the mass getters. The code under test did not change.
 
