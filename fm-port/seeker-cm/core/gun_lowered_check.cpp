@@ -23,6 +23,16 @@ bool service(Machine& m,U64 target,U64 site){
         if(!ok){m.failed=true;return false;}
         m.x[0]=Vector{};m.x[0].f(0,r);m.g[0]=0;return true;
     }
+    if(target==0x1431017f0ull){
+        // event send (manager, entity, message): on_shell_launched_es 1405f07f0 hands the event
+        // after its 8-byte header to the owner's method 141000790, synchronously
+        m.g[1]=0x300020000ull;m.g[2]=m.g[8]+8;m.push(site+5);bool known=false;return lowered(m,0x141000790ull,known);
+    }
+    if(target==0x1405ee490ull){
+        // registration (message, wrapper): the scene takes the object out of the wrapper
+        U64 n=m.read(0x3002b0000ull,8);m.write(0x3002b0008ull+8*n,m.read(m.g[2],8),8);m.write(0x3002b0000ull,n+1,8);
+        m.write(m.g[2]+0x10,1,1);m.g[0]=0;return !m.failed;
+    }
     if(target==0x3000f0118ull){U64 size=(m.g[2]+15)&~15ull;m.g[0]=heap_base+heap_used;heap_used+=size;return true;}
     if(target==0x146c78a90ull){m.g[0]=m.g[1];return fill_bytes(m,m.g[1],m.g[2],m.g[8]);}
     if(target==0x146c783f0ull){m.g[0]=m.g[1];return move_bytes(m,m.g[1],m.g[2],m.g[8]);}

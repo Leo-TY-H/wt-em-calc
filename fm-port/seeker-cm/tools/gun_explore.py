@@ -41,7 +41,7 @@ OBJECTS = {  # name: (base, size)
     'aux3': (0x300230000, 0x4000), 'aux4': (0x300240000, 0x4000), 'aux5': (0x300250000, 0x4000),
     'aux6': (0x300260000, 0x4000), 'aux7': (0x300270000, 0x4000), 'aux8': (0x300280000, 0x4000),
     'aux9': (0x300290000, 0x4000),
-    'decoy': (0x3002a0000, 0x4000),
+    'decoy': (0x3002a0000, 0x4000), 'scene': (0x3002b0000, 0x1000),
     'stack': (0x300100000, 0x40000),
 }
 STOP = 0x3000f0000
@@ -245,6 +245,25 @@ class Explore:
             m.reg_write(x.UC_X86_REG_RAX, 0)
             m.reg_write(x.UC_X86_REG_RIP, address + ins.size)
             return
+        if target == 0x1431017f0:  # event send: the owner's method 141000790(owner, event), synchronously
+            self.calls.append((address, target, 'event'))
+            sp = self.reg('rsp') - 8
+            m.mem_write(sp, struct.pack('<Q', address + ins.size))
+            m.reg_write(x.UC_X86_REG_RSP, sp)
+            m.reg_write(x.UC_X86_REG_RDX, self.reg('r8') + 8)
+            m.reg_write(x.UC_X86_REG_RCX, OBJECTS['owner'][0])
+            m.reg_write(x.UC_X86_REG_RIP, 0x141000790)
+            return
+        if target == 0x1405ee490:  # registration: the scene takes the object out of the wrapper
+            self.calls.append((address, target, 'register'))
+            scene, wrapper = OBJECTS['scene'][0], self.reg('rdx')
+            n = struct.unpack('<Q', m.mem_read(scene, 8))[0]
+            m.mem_write(scene + 8 + 8 * n, bytes(m.mem_read(wrapper, 8)))
+            m.mem_write(scene, struct.pack('<Q', n + 1))
+            m.mem_write(wrapper + 0x10, b'\x01')
+            m.reg_write(x.UC_X86_REG_RAX, 0)
+            m.reg_write(x.UC_X86_REG_RIP, address + ins.size)
+            return
         library = self.library(target)
         if library is not None:
             self.calls.append((address, target, 'library'))
@@ -387,6 +406,16 @@ def main():
         table = OBJECTS['registry'][0] + 0x280
         e.m.mem_write(table, struct.pack('<IIQ', 0x2c8f7a75, 0, 5))  # class key; its index at +8
         e.image_write(0x14803758c, struct.pack('<I', 0))
+        # the owner's entity 0x401 (slot 1) exists, so the launch event is sent
+        entities = OBJECTS['scene'][0] + 0x800
+        e.m.mem_write(entities, struct.pack('<HHIHHI', 0xffff, 0, 0, 0, 0, 1 << 8))
+        e.write('owner', 0x88, '<I', (1 << 10) | 1)
+        e.image_write(0x148037638, struct.pack('<Q', entities))
+        e.image_write(0x148037640, struct.pack('<I', 2))
+        e.image_write(0x148037658, struct.pack('<I', 2))
+        e.image_write(0x148037c04, struct.pack('<IQQ', 0, entities + 0x110, entities + 0x100))  # deferred message ring
+        e.write('config', 0x2814, '<f', 1.0)      # gameparams rocketArcadeTimeLifeMult
+        e.write('settings', 0x35, '<B', 1)        # realistic gunnery (inferred, recovery-gun-state.md)
         e.image_write(0x148037590, struct.pack('<Q', table))
         e.image_write(0x148037598, struct.pack('<Q', table + 8))
         e.m.mem_write(table + 0x20, struct.pack('<Q', table + 0x30))

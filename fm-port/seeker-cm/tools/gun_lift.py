@@ -40,6 +40,8 @@ FUNCTIONS = {
     # the decoy object: constructor, reset, property binding
     0x14141d8e0: 'shell_construct', 0x14141de80: 'shell_reset', 0x1414174a0: 'rocket_bind_properties',
     0x1414197e0: 'rocket_method_a', 0x141419950: 'rocket_method_b',
+    # the launch event at the owner, down to the notification
+    0x141000790: 'owner_shell_launched', 0x141448b30: 'gun_shell_launched',
     # its setup: guidance gate, launch velocity and variation, first frame record
     0x14142ea50: 'rocket_physics_init', 0x141416040: 'rocket_setup', 0x141424cf0: 'shell_first_frame',
     0x143459340: 'frame_interpolate', 0x14142f3c0: 'shell_start', 0x143c40380: 'launch_velocity',
