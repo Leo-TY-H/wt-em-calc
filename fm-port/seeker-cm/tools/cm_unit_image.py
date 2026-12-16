@@ -349,7 +349,8 @@ def build(b, src, unit):
     b.m.mem_write(LAYOUT['stack'][0], bytes(LAYOUT['stack'][1]))
     b.m.mem_write(LAYOUT['heap'][0], bytes(b.heap_used))
     b.heap_used = 0
-    return dict(unit=unit, guns=guns, flat_count=len(triggers), types=[[t[0], '/'.join(t[1])] for t in types])
+    return dict(unit=unit, guns=guns, flat_count=len(triggers), types=[[t[0], '/'.join(t[1])] for t in types],
+                kinds={'/'.join((t[0],) + ('/'.join(t[1]),)): next(o for o in src['launchers'][t[0]]['options'] if tuple(map(str, o['path'])) == t[1])['bullet_fields'].get('bulletType') for t in types})
 
 
 # writable image pages the routines read or write; the rest of .data is never touched
