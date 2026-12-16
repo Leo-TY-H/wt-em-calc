@@ -1,9 +1,12 @@
 // Replays a pose file and key script through cm-core.wasm, as the page would.
-// node cm_core_node.mjs WASM IMAGE POSES KEYS   ("=N" idle ticks are implied by the pose count)
+// node cm_core_node.mjs WASM IMAGE|PACK.gz:UNIT POSES KEYS   ("=N" idle ticks are implied by the pose count)
 import { readFileSync } from 'node:fs';
-import { CmCore, CM_STEP } from '../core/cm_core.mjs';
+import { gunzipSync } from 'node:zlib';
+import { CmCore, CM_STEP, unitImage } from '../core/cm_core.mjs';
 const [wasm, image, poses, keys] = process.argv.slice(2);
-const core = await CmCore.create(readFileSync(wasm), new Uint8Array(readFileSync(image)));
+const [, pack, unit] = image.match(/^(.*\.gz):(\w+)$/) ?? [];
+const start = pack ? unitImage(new Uint8Array(gunzipSync(readFileSync(pack))), unit) : new Uint8Array(readFileSync(image));
+const core = await CmCore.create(readFileSync(wasm), start);
 core.start();
 const pose = new Uint8Array(readFileSync(poses)), n = pose.length / 88, script = keys.split('=')[0];
 const bits = { R: 1, T: 2, B: 3 };

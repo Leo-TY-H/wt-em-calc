@@ -7,6 +7,21 @@ export const CM_STEP = 0.02083333395421505;   // the game's 1/48 s as a float
 export const KEY_FLARE = 1, KEY_CHAFF = 2;
 const ROW = 60;
 
+// The start image of one jet out of cm-units.bin (already gunzipped). null: the jet has no
+// dispensers in its common weapons.
+export function unitImage(pack, unit) {
+  const view = new DataView(pack.buffer, pack.byteOffset, pack.byteLength);
+  if (view.getUint32(0, false) !== 0x434d5031) throw new Error('not a countermeasure unit pack');   // 'CMP1'
+  const size = view.getUint32(4, true), index = JSON.parse(new TextDecoder().decode(pack.subarray(8, 8 + size)));
+  const own = index.units[unit];
+  if (!own) return null;
+  const at = 8 + size, [c0, cn] = index.common, out = new Uint8Array(4 + cn + own[1]);
+  out.set([0x43, 0x4d, 0x49, 0x31]);                                                                 // 'CMI1'
+  out.set(pack.subarray(at + c0, at + c0 + cn), 4);
+  out.set(pack.subarray(at + own[0], at + own[0] + own[1]), 4 + cn);
+  return out;
+}
+
 export class CmCore {
   static async create(wasm, image) {
     const { instance } = await WebAssembly.instantiate(wasm, {});
