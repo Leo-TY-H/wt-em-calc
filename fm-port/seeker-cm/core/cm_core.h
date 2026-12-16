@@ -5,6 +5,7 @@
 // (cm_controller_select.h, weapon_request.h, countermeasure_inventory.h) are the checked
 // ones; this file adds only the order of calls and the state they share.
 #include "../cm_controller_select.h"
+#include "cm_slider.h"
 namespace wt_cm_core {
 using namespace wt_sensor;
 
@@ -72,7 +73,10 @@ struct Core {
 };
 enum : int {kDependencySelector=1,kDependencyQueue=2};
 
-struct GunLoad {unsigned flat_index;int capacity;unsigned char belt,separate,cluster;int flares,chaff;};
+// groups 1: one set, count[0] of it; `alternating` is the fixed flare/chaff pattern of the
+// "with_chaff" launchers. groups 2: flares then chaff, as cm_slider.h gives them. A group
+// the loader opened with count 0 stays present.
+struct GunLoad {unsigned flat_index;int capacity;unsigned char belt,separate,cluster,alternating;int groups;int count[2];};
 // Constructor 1413ddf20 over 141447540, then the loader's stores, then one status
 // refresh 14144ad90 on the intact aircraft (recovery-gun-state.md sections 1, 2, 4).
 inline void core_load_gun(CoreGun& g,const GunLoad& load){
@@ -80,8 +84,8 @@ inline void core_load_gun(CoreGun& g,const GunLoad& load){
     unsigned n=0;
     // Ammunition groups in row order: the launcher's default set (flares) first, the
     // second row's set after it (recovery-cm-loadout-selection.md section 4).
-    if(load.flares>0 || load.chaff<=0){g.groups[n]=InventoryGroup{load.flares,1,0,{true,0,0.f}};++n;}
-    if(load.chaff>0){g.groups[n]=InventoryGroup{load.chaff,0,1,{true,1,1.f}};++n;}
+    g.groups[n]=InventoryGroup{load.count[0],1,load.alternating?1:0,{true,0,0.f}};++n;
+    if(load.groups>1){g.groups[n]=InventoryGroup{load.count[1],0,1,{true,1,1.f}};++n;}
     auto& s=g.select;s.key=g.flat_index;s.vtable_key=0x146da8458ull;
     s.inventory=InventoryGun{true,true,false,load.belt,0,0x40100u,0x8001u,false,false,0,
         static_cast<short>(load.capacity),n,g.groups};
@@ -93,6 +97,10 @@ inline void core_load_gun(CoreGun& g,const GunLoad& load){
     a.mask4d8=0xff;a.group62d=0;a.active52a=0;a.pending528=0;a.flag642=0;a.flag2c3=0;a.flag641=0;
     a.flag705=0;a.flag2e0=1;a.flag720=0;a.deadline648=0.f;a.charge724=0.f;a.interval4dc=0.f;a.mode548=0;
     g.queue=WeaponRequestQueue{};g.listed=false;
+}
+inline bool core_slider_gun(GunLoad& out,unsigned flat_index,int capacity,unsigned char separate,int value,int maximum){
+    SliderLoad s;if(!slider_load(value,maximum,capacity,s))return false;
+    out=GunLoad{flat_index,capacity,0,separate,1,0,s.groups,{s.count[0],s.count[1]}};return true;
 }
 inline void core_start(Core& c,const GunLoad* loads,unsigned count,float step){
     c=Core{};c.step=step;c.gun_count=count<kMaxGuns?count:kMaxGuns;

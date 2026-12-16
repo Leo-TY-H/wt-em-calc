@@ -218,3 +218,13 @@ flat-ground tree, `fm.wasm` f0a006f4, input log version 3 with the screen aspect
 Consequences for stage 2: the core takes its key bits from the Worker and also hands
 the FM step what item 3 needs; the mass change waits for the run-tree form; the unit
 id is a start setting of the core, 1 for every jet today.
+
+## 9. Addition 2026-12-15: the flare and chaff sliders
+
+Leo chose the game's slider. For the setup page: one slider per entry of
+`deliver/stage2/cm_sliders.json` for the chosen jet with `kind` "pair": range 0 to `max`,
+step 1, start at `default_first`, left half flares, right half chaff. `fixed` entries show
+their load without a slider. The page shows the numbers the core reports as loaded, not
+`guns * x` (they differ on the Gripens; `specs/recovery-cm-slider.md`). The slider values
+are start settings of the core and go into the input log's header, next to the random
+start value.

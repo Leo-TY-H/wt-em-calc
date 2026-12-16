@@ -105,9 +105,9 @@ Start settings that the game takes from the scenario and that therefore are expl
 inputs: unit, unit id (`unit+8 & 0x7ff`; 1 for the base start and all 96 jets, per the
 Fly it live thread on 2026-12-14), weapon preset name, the
 six ammunition rows, the session option `world+0x480`. Defaults: `<unit>_default` and
-no rows, which for the split launchers means flares only
-(`recovery-cm-loadout-selection.md` section 4). **The page therefore needs a way to
-choose the flare and chaff mix**; without it most jets carry no chaff.
+the flare and chaff sliders, one value per launcher type, as in the game's hangar (Leo,
+2026-12-15; `recovery-cm-slider.md`). Default half and half, which is also the hangar's.
+With no rows at all the engine would load flares only.
 
 ## 6. Mass (with the Fly it live thread)
 

@@ -176,5 +176,5 @@ recorded in `current-cm-loadout.md`; it is the mass getter's input, not the stoc
   per section 4; normalization does not apply to aircraft; the synchronous decrement
   of the synchronized count is in `current-cm-recovery.md`.
 
-Not claimed: the hangar scripts that turn a slider position into rows (GUI side), and
-any numerical port. `cm_loadout_count.h` and `cm_loadout_groups.h` remain drafts.
+The hangar scripts that turn a slider position into rows are in `recovery-cm-slider.md`.
+Not claimed: any numerical port. `cm_loadout_count.h` and `cm_loadout_groups.h` remain drafts.

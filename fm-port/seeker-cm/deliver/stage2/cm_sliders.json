@@ -1,0 +1,3378 @@
+{
+ "resource_version": "2.61.0.71",
+ "units": {
+  "av_8b_plus": [
+   {
+    "default_first": 30,
+    "dispensers": [
+     60,
+     60,
+     60
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1,
+     2
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_launcher_jet.blk",
+    "max": 60,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff",
+      "set": "countermeasures_launcher_chaff",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "av_8b_plus_italy": [
+   {
+    "default_first": 30,
+    "dispensers": [
+     60,
+     60,
+     60
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1,
+     2
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_launcher_jet.blk",
+    "max": 60,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff",
+      "set": "countermeasures_launcher_chaff",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "ef_2000_aesa": [
+   {
+    "default_first": 8,
+    "dispensers": [
+     16,
+     16
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet_maw.blk",
+    "max": 16,
+    "second": [
+     {
+      "modification": "maw_countermeasures_launcher_chaff_large",
+      "set": "maw_countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "ef_2000_block_10": [
+   {
+    "default_first": 8,
+    "dispensers": [
+     16,
+     16
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet_maw.blk",
+    "max": 16,
+    "second": [
+     {
+      "modification": "maw_countermeasures_launcher_chaff_large",
+      "set": "maw_countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "ef_2000_fgr4": [
+   {
+    "default_first": 8,
+    "dispensers": [
+     16,
+     16
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet_maw.blk",
+    "max": 16,
+    "second": [
+     {
+      "modification": "maw_countermeasures_launcher_chaff_large",
+      "set": "maw_countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "ef_2000_typhoon_aesa": [
+   {
+    "default_first": 8,
+    "dispensers": [
+     16,
+     16
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet_maw.blk",
+    "max": 16,
+    "second": [
+     {
+      "modification": "maw_countermeasures_launcher_chaff_large",
+      "set": "maw_countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "ef_2000a": [
+   {
+    "default_first": 8,
+    "dispensers": [
+     16,
+     16
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet_maw.blk",
+    "max": 16,
+    "second": [
+     {
+      "modification": "maw_countermeasures_launcher_chaff_large",
+      "set": "maw_countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "ef_2000a_aesa": [
+   {
+    "default_first": 8,
+    "dispensers": [
+     16,
+     16
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet_maw.blk",
+    "max": 16,
+    "second": [
+     {
+      "modification": "maw_countermeasures_launcher_chaff_large",
+      "set": "maw_countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "f-5th_thailand": [
+   {
+    "default_first": 15,
+    "dispensers": [
+     30
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_launcher_jet.blk",
+    "max": 30,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff",
+      "set": "countermeasures_launcher_chaff",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   },
+   {
+    "default_first": 7,
+    "dispensers": [
+     15
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     1
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet.blk",
+    "max": 15,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff_large",
+      "set": "countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "f_14a_iriaf": [
+   {
+    "default_first": 30,
+    "dispensers": [
+     60
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_launcher_jet.blk",
+    "max": 60,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff",
+      "set": "countermeasures_launcher_chaff",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "f_14b": [
+   {
+    "default_first": 30,
+    "dispensers": [
+     60
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_launcher_jet.blk",
+    "max": 60,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff",
+      "set": "countermeasures_launcher_chaff",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "f_14d": [
+   {
+    "default_first": 30,
+    "dispensers": [
+     60
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_launcher_jet.blk",
+    "max": 60,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff",
+      "set": "countermeasures_launcher_chaff",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "f_14d_vf_11": [
+   {
+    "default_first": 30,
+    "dispensers": [
+     60
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_launcher_jet.blk",
+    "max": 60,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff",
+      "set": "countermeasures_launcher_chaff",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "f_15c_baz_msip": [
+   {
+    "default_first": 30,
+    "dispensers": [
+     60,
+     60
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_launcher_jet.blk",
+    "max": 60,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff",
+      "set": "countermeasures_launcher_chaff",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   },
+   {
+    "default_first": 15,
+    "dispensers": [
+     30,
+     30
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     2,
+     3
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet.blk",
+    "max": 30,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff_large",
+      "set": "countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "f_15c_golden_eagle": [
+   {
+    "default_first": 30,
+    "dispensers": [
+     60,
+     60
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_launcher_jet.blk",
+    "max": 60,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff",
+      "set": "countermeasures_launcher_chaff",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   },
+   {
+    "default_first": 15,
+    "dispensers": [
+     30,
+     30
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     2,
+     3
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet.blk",
+    "max": 30,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff_large",
+      "set": "countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "f_15c_msip2": [
+   {
+    "default_first": 30,
+    "dispensers": [
+     60,
+     60
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_launcher_jet.blk",
+    "max": 60,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff",
+      "set": "countermeasures_launcher_chaff",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   },
+   {
+    "default_first": 15,
+    "dispensers": [
+     30,
+     30
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     2,
+     3
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet.blk",
+    "max": 30,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff_large",
+      "set": "countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "f_15e": [
+   {
+    "default_first": 30,
+    "dispensers": [
+     60
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_launcher_jet.blk",
+    "max": 60,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff",
+      "set": "countermeasures_launcher_chaff",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   },
+   {
+    "default_first": 15,
+    "dispensers": [
+     30
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     1
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet.blk",
+    "max": 30,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff_large",
+      "set": "countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "f_15i_raam": [
+   {
+    "default_first": 15,
+    "dispensers": [
+     30,
+     30,
+     30
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1,
+     3
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet.blk",
+    "max": 30,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff_large",
+      "set": "countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   },
+   {
+    "default_first": 30,
+    "dispensers": [
+     60
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     2
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_launcher_jet.blk",
+    "max": 60,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff",
+      "set": "countermeasures_launcher_chaff",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "f_15j_kai": [
+   {
+    "default_first": 30,
+    "dispensers": [
+     60,
+     60
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_launcher_jet.blk",
+    "max": 60,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff",
+      "set": "countermeasures_launcher_chaff",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   },
+   {
+    "default_first": 15,
+    "dispensers": [
+     30,
+     30
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     2,
+     3
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet.blk",
+    "max": 30,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff_large",
+      "set": "countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "f_16a_block_15_adf": [
+   {
+    "default_first": 7,
+    "dispensers": [
+     15
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet.blk",
+    "max": 15,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff_large",
+      "set": "countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   },
+   {
+    "default_first": 15,
+    "dispensers": [
+     30
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     1
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_launcher_jet.blk",
+    "max": 30,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff",
+      "set": "countermeasures_launcher_chaff",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "f_16a_block_15_adf_britain_killstreak": [
+   {
+    "default_first": 15,
+    "dispensers": [
+     15
+    ],
+    "first": [
+     "flr",
+     "chff"
+    ],
+    "gun_index": [
+     0
+    ],
+    "kind": "fixed",
+    "launcher": "countermeasure_large_split_launcher_jet_with_chaff.blk",
+    "max": 15,
+    "second": []
+   },
+   {
+    "default_first": 30,
+    "dispensers": [
+     30
+    ],
+    "first": [
+     "flr",
+     "chff"
+    ],
+    "gun_index": [
+     1
+    ],
+    "kind": "fixed",
+    "launcher": "countermeasure_split_launcher_jet_with_chaff.blk",
+    "max": 30,
+    "second": []
+   }
+  ],
+  "f_16a_block_15_adf_france_killstreak": [
+   {
+    "default_first": 15,
+    "dispensers": [
+     15
+    ],
+    "first": [
+     "flr",
+     "chff"
+    ],
+    "gun_index": [
+     0
+    ],
+    "kind": "fixed",
+    "launcher": "countermeasure_large_split_launcher_jet_with_chaff.blk",
+    "max": 15,
+    "second": []
+   },
+   {
+    "default_first": 30,
+    "dispensers": [
+     30
+    ],
+    "first": [
+     "flr",
+     "chff"
+    ],
+    "gun_index": [
+     1
+    ],
+    "kind": "fixed",
+    "launcher": "countermeasure_split_launcher_jet_with_chaff.blk",
+    "max": 30,
+    "second": []
+   }
+  ],
+  "f_16a_block_15_adf_germany_killstreak": [
+   {
+    "default_first": 15,
+    "dispensers": [
+     15
+    ],
+    "first": [
+     "flr",
+     "chff"
+    ],
+    "gun_index": [
+     0
+    ],
+    "kind": "fixed",
+    "launcher": "countermeasure_large_split_launcher_jet_with_chaff.blk",
+    "max": 15,
+    "second": []
+   },
+   {
+    "default_first": 30,
+    "dispensers": [
+     30
+    ],
+    "first": [
+     "flr",
+     "chff"
+    ],
+    "gun_index": [
+     1
+    ],
+    "kind": "fixed",
+    "launcher": "countermeasure_split_launcher_jet_with_chaff.blk",
+    "max": 30,
+    "second": []
+   }
+  ],
+  "f_16a_block_15_adf_italy": [
+   {
+    "default_first": 7,
+    "dispensers": [
+     15
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet.blk",
+    "max": 15,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff_large",
+      "set": "countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   },
+   {
+    "default_first": 15,
+    "dispensers": [
+     30
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     1
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_launcher_jet.blk",
+    "max": 30,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff",
+      "set": "countermeasures_launcher_chaff",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "f_16a_block_15_adf_italy_killstreak": [
+   {
+    "default_first": 15,
+    "dispensers": [
+     15
+    ],
+    "first": [
+     "flr",
+     "chff"
+    ],
+    "gun_index": [
+     0
+    ],
+    "kind": "fixed",
+    "launcher": "countermeasure_large_split_launcher_jet_with_chaff.blk",
+    "max": 15,
+    "second": []
+   },
+   {
+    "default_first": 30,
+    "dispensers": [
+     30
+    ],
+    "first": [
+     "flr",
+     "chff"
+    ],
+    "gun_index": [
+     1
+    ],
+    "kind": "fixed",
+    "launcher": "countermeasure_split_launcher_jet_with_chaff.blk",
+    "max": 30,
+    "second": []
+   }
+  ],
+  "f_16a_block_15_adf_killstreak": [
+   {
+    "default_first": 15,
+    "dispensers": [
+     15
+    ],
+    "first": [
+     "flr",
+     "chff"
+    ],
+    "gun_index": [
+     0
+    ],
+    "kind": "fixed",
+    "launcher": "countermeasure_large_split_launcher_jet_with_chaff.blk",
+    "max": 15,
+    "second": []
+   },
+   {
+    "default_first": 30,
+    "dispensers": [
+     30
+    ],
+    "first": [
+     "flr",
+     "chff"
+    ],
+    "gun_index": [
+     1
+    ],
+    "kind": "fixed",
+    "launcher": "countermeasure_split_launcher_jet_with_chaff.blk",
+    "max": 30,
+    "second": []
+   }
+  ],
+  "f_16a_block_15_adf_sweden_killstreak": [
+   {
+    "default_first": 15,
+    "dispensers": [
+     15
+    ],
+    "first": [
+     "flr",
+     "chff"
+    ],
+    "gun_index": [
+     0
+    ],
+    "kind": "fixed",
+    "launcher": "countermeasure_large_split_launcher_jet_with_chaff.blk",
+    "max": 15,
+    "second": []
+   },
+   {
+    "default_first": 30,
+    "dispensers": [
+     30
+    ],
+    "first": [
+     "flr",
+     "chff"
+    ],
+    "gun_index": [
+     1
+    ],
+    "kind": "fixed",
+    "launcher": "countermeasure_split_launcher_jet_with_chaff.blk",
+    "max": 30,
+    "second": []
+   }
+  ],
+  "f_16a_block_15_ocu_thailand": [
+   {
+    "default_first": 7,
+    "dispensers": [
+     15
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet.blk",
+    "max": 15,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff_large",
+      "set": "countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   },
+   {
+    "default_first": 15,
+    "dispensers": [
+     30
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     1
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_launcher_jet.blk",
+    "max": 30,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff",
+      "set": "countermeasures_launcher_chaff",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "f_16a_block_20_mlu": [
+   {
+    "default_first": 7,
+    "dispensers": [
+     15,
+     15
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     2
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet.blk",
+    "max": 15,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff_large",
+      "set": "countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   },
+   {
+    "default_first": 15,
+    "dispensers": [
+     30,
+     30
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     1,
+     3
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_launcher_jet.blk",
+    "max": 30,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff",
+      "set": "countermeasures_launcher_chaff",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "f_16a_block_20_mlu_killstreak": [
+   {
+    "default_first": 15,
+    "dispensers": [
+     15
+    ],
+    "first": [
+     "flr",
+     "chff"
+    ],
+    "gun_index": [
+     0
+    ],
+    "kind": "fixed",
+    "launcher": "countermeasure_large_split_launcher_jet_with_chaff.blk",
+    "max": 15,
+    "second": []
+   },
+   {
+    "default_first": 30,
+    "dispensers": [
+     30
+    ],
+    "first": [
+     "flr",
+     "chff"
+    ],
+    "gun_index": [
+     1
+    ],
+    "kind": "fixed",
+    "launcher": "countermeasure_split_launcher_jet_with_chaff.blk",
+    "max": 30,
+    "second": []
+   }
+  ],
+  "f_16a_block_72v_china": [
+   {
+    "default_first": 7,
+    "dispensers": [
+     15,
+     15
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     2
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet.blk",
+    "max": 15,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff_large",
+      "set": "countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   },
+   {
+    "default_first": 15,
+    "dispensers": [
+     30,
+     30
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     1,
+     3
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_launcher_jet.blk",
+    "max": 30,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff",
+      "set": "countermeasures_launcher_chaff",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "f_16am_block_20_mlu_netherlands": [
+   {
+    "default_first": 7,
+    "dispensers": [
+     15
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet.blk",
+    "max": 15,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff_large",
+      "set": "countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   },
+   {
+    "default_first": 15,
+    "dispensers": [
+     30
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     1
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_launcher_jet.blk",
+    "max": 30,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff",
+      "set": "countermeasures_launcher_chaff",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "f_16am_block_20_mlu_norway": [
+   {
+    "default_first": 15,
+    "dispensers": [
+     30
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_launcher_jet.blk",
+    "max": 30,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff",
+      "set": "countermeasures_launcher_chaff",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   },
+   {
+    "default_first": 7,
+    "dispensers": [
+     15
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     1
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet.blk",
+    "max": 15,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff_large",
+      "set": "countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "f_16c_block_40_barak_2": [
+   {
+    "default_first": 15,
+    "dispensers": [
+     30,
+     30,
+     30
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     4,
+     5
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_launcher_jet.blk",
+    "max": 30,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff",
+      "set": "countermeasures_launcher_chaff",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   },
+   {
+    "default_first": 7,
+    "dispensers": [
+     15,
+     15,
+     15
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     1,
+     2,
+     3
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet.blk",
+    "max": 15,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff_large",
+      "set": "countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "f_16c_block_50": [
+   {
+    "default_first": 7,
+    "dispensers": [
+     15,
+     15
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     2
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet.blk",
+    "max": 15,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff_large",
+      "set": "countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   },
+   {
+    "default_first": 15,
+    "dispensers": [
+     30,
+     30
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     1,
+     3
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_launcher_jet.blk",
+    "max": 30,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff",
+      "set": "countermeasures_launcher_chaff",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "f_16c_block_52_aesa": [
+   {
+    "default_first": 7,
+    "dispensers": [
+     15,
+     15
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     2
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet.blk",
+    "max": 15,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff_large",
+      "set": "countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   },
+   {
+    "default_first": 15,
+    "dispensers": [
+     30,
+     30
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     1,
+     3
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_launcher_jet.blk",
+    "max": 30,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff",
+      "set": "countermeasures_launcher_chaff",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "f_16d_block_40_barak_2": [
+   {
+    "default_first": 15,
+    "dispensers": [
+     30
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_launcher_jet.blk",
+    "max": 30,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff",
+      "set": "countermeasures_launcher_chaff",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   },
+   {
+    "default_first": 7,
+    "dispensers": [
+     15
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     1
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet.blk",
+    "max": 15,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff_large",
+      "set": "countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   },
+   {
+    "default_first": 30,
+    "dispensers": [
+     60,
+     60
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     2,
+     3
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_launcher_jet_add_pod.blk",
+    "max": 60,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff_add_pod",
+      "set": "countermeasures_launcher_chaff_add_pod",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "f_16d_block_40_barak_2_killstreak": [
+   {
+    "default_first": 15,
+    "dispensers": [
+     15
+    ],
+    "first": [
+     "flr",
+     "chff"
+    ],
+    "gun_index": [
+     0
+    ],
+    "kind": "fixed",
+    "launcher": "countermeasure_large_split_launcher_jet_with_chaff.blk",
+    "max": 15,
+    "second": []
+   },
+   {
+    "default_first": 75,
+    "dispensers": [
+     75,
+     75
+    ],
+    "first": [
+     "flr",
+     "chff"
+    ],
+    "gun_index": [
+     1,
+     2
+    ],
+    "kind": "fixed",
+    "launcher": "countermeasure_split_launcher_jet_with_chaff.blk",
+    "max": 75,
+    "second": []
+   }
+  ],
+  "f_16i_sufa": [
+   {
+    "default_first": 7,
+    "dispensers": [
+     15,
+     15,
+     15
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     4,
+     5
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet.blk",
+    "max": 15,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff_large",
+      "set": "countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   },
+   {
+    "default_first": 25,
+    "dispensers": [
+     50,
+     50,
+     50
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     1,
+     2,
+     3
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_launcher_jet.blk",
+    "max": 50,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff",
+      "set": "countermeasures_launcher_chaff",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "f_16xl": [
+   {
+    "default_first": 15,
+    "dispensers": [
+     30,
+     30
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_launcher_jet.blk",
+    "max": 30,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff",
+      "set": "countermeasures_launcher_chaff",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "f_2a": [
+   {
+    "default_first": 15,
+    "dispensers": [
+     30,
+     30,
+     30,
+     30
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1,
+     2,
+     3
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_launcher_jet.blk",
+    "max": 30,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff",
+      "set": "countermeasures_launcher_chaff",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "f_2a_adtw": [
+   {
+    "default_first": 15,
+    "dispensers": [
+     30,
+     30,
+     30,
+     30
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1,
+     2,
+     3
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_launcher_jet.blk",
+    "max": 30,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff",
+      "set": "countermeasures_launcher_chaff",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "f_2a_killstreak": [
+   {
+    "default_first": 30,
+    "dispensers": [
+     30,
+     30,
+     30,
+     30
+    ],
+    "first": [
+     "flr",
+     "chff"
+    ],
+    "gun_index": [
+     0,
+     1,
+     2,
+     3
+    ],
+    "kind": "fixed",
+    "launcher": "countermeasure_split_launcher_jet_with_chaff.blk",
+    "max": 30,
+    "second": []
+   }
+  ],
+  "fa_18a_hug_2_raaf": [
+   {
+    "default_first": 15,
+    "dispensers": [
+     30,
+     30
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_launcher_jet.blk",
+    "max": 30,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff",
+      "set": "countermeasures_launcher_chaff",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "fa_18c_finland": [
+   {
+    "default_first": 30,
+    "dispensers": [
+     60,
+     60
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_launcher_jet.blk",
+    "max": 60,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff",
+      "set": "countermeasures_launcher_chaff",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "fa_18c_late": [
+   {
+    "default_first": 30,
+    "dispensers": [
+     60,
+     60
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_launcher_jet.blk",
+    "max": 60,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff",
+      "set": "countermeasures_launcher_chaff",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "fa_18c_late_switzerland": [
+   {
+    "default_first": 30,
+    "dispensers": [
+     60,
+     60
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_launcher_jet.blk",
+    "max": 60,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff",
+      "set": "countermeasures_launcher_chaff",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "fa_18c_mlu_2_finland": [
+   {
+    "default_first": 30,
+    "dispensers": [
+     60,
+     60
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_launcher_jet.blk",
+    "max": 60,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff",
+      "set": "countermeasures_launcher_chaff",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "fa_18d_late_malaysia": [
+   {
+    "default_first": 30,
+    "dispensers": [
+     60,
+     60
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_launcher_jet.blk",
+    "max": 60,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff",
+      "set": "countermeasures_launcher_chaff",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "fa_18e_block_2": [
+   {
+    "default_first": 30,
+    "dispensers": [
+     60,
+     60
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_launcher_jet.blk",
+    "max": 60,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff",
+      "set": "countermeasures_launcher_chaff",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "fa_18f_block_2_raaf": [
+   {
+    "default_first": 30,
+    "dispensers": [
+     60,
+     60
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_launcher_jet.blk",
+    "max": 60,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff",
+      "set": "countermeasures_launcher_chaff",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "j_10a": [
+   {
+    "default_first": 9,
+    "dispensers": [
+     18,
+     18,
+     18,
+     18
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1,
+     2,
+     3
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet.blk",
+    "max": 18,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff_large",
+      "set": "countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "j_10a_killstreak": [
+   {
+    "default_first": 18,
+    "dispensers": [
+     18,
+     18,
+     18,
+     18
+    ],
+    "first": [
+     "flr",
+     "chff"
+    ],
+    "gun_index": [
+     0,
+     1,
+     2,
+     3
+    ],
+    "kind": "fixed",
+    "launcher": "countermeasure_split_launcher_jet_with_chaff.blk",
+    "max": 18,
+    "second": []
+   }
+  ],
+  "j_10c": [
+   {
+    "default_first": 9,
+    "dispensers": [
+     18,
+     18,
+     18,
+     18
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1,
+     2,
+     3
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet.blk",
+    "max": 18,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff_large",
+      "set": "countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "j_11": [
+   {
+    "default_first": 48,
+    "dispensers": [
+     96
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet.blk",
+    "max": 96,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff_large",
+      "set": "countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "j_11a": [
+   {
+    "default_first": 48,
+    "dispensers": [
+     96
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_large_launcher_jet_maw.blk",
+    "max": 96,
+    "second": [
+     {
+      "modification": "maw_countermeasures_launcher_chaff_large",
+      "set": "maw_countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "j_11b": [
+   {
+    "default_first": 48,
+    "dispensers": [
+     96
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_large_launcher_jet_maw.blk",
+    "max": 96,
+    "second": [
+     {
+      "modification": "maw_countermeasures_launcher_chaff_large",
+      "set": "maw_countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "j_15t": [
+   {
+    "default_first": 12,
+    "dispensers": [
+     24,
+     24
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet.blk",
+    "max": 24,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff_large",
+      "set": "countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "j_16": [
+   {
+    "default_first": 24,
+    "dispensers": [
+     48,
+     48
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet.blk",
+    "max": 48,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff_large",
+      "set": "countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "j_8f": [
+   {
+    "default_first": 16,
+    "dispensers": [
+     32,
+     32
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet.blk",
+    "max": 32,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff_large",
+      "set": "countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   },
+   {
+    "default_first": 21,
+    "dispensers": [
+     42,
+     42
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     2,
+     3
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_launcher_jet.blk",
+    "max": 42,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff",
+      "set": "countermeasures_launcher_chaff",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "jf_17": [
+   {
+    "default_first": 8,
+    "dispensers": [
+     16,
+     16,
+     16,
+     16
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1,
+     2,
+     3
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet.blk",
+    "max": 16,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff_large",
+      "set": "countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "jh_7a2": [
+   {
+    "default_first": 21,
+    "dispensers": [
+     42,
+     42
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet.blk",
+    "max": 42,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff_large",
+      "set": "countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "m_346fa": [
+   {
+    "default_first": 15,
+    "dispensers": [
+     30,
+     30,
+     30,
+     30
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1,
+     2,
+     3
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_launcher_jet.blk",
+    "max": 30,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff",
+      "set": "countermeasures_launcher_chaff",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "mig_29_9_12g": [
+   {
+    "default_first": 15,
+    "dispensers": [
+     30,
+     30
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_launcher_jet.blk",
+    "max": 30,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff",
+      "set": "countermeasures_launcher_chaff",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "mig_29_9_13": [
+   {
+    "default_first": 15,
+    "dispensers": [
+     30,
+     30
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_launcher_jet.blk",
+    "max": 30,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff",
+      "set": "countermeasures_launcher_chaff",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "mig_29kr_9_41r": [
+   {
+    "default_first": 16,
+    "dispensers": [
+     32,
+     32
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet.blk",
+    "max": 32,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff_large",
+      "set": "countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "mig_29m_9_15": [
+   {
+    "default_first": 15,
+    "dispensers": [
+     30,
+     30
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_launcher_jet.blk",
+    "max": 30,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff",
+      "set": "countermeasures_launcher_chaff",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "mig_29n": [
+   {
+    "default_first": 15,
+    "dispensers": [
+     30,
+     30
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_launcher_jet.blk",
+    "max": 30,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff",
+      "set": "countermeasures_launcher_chaff",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "mig_29smt_9_19": [
+   {
+    "default_first": 15,
+    "dispensers": [
+     30,
+     30
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_launcher_jet.blk",
+    "max": 30,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff",
+      "set": "countermeasures_launcher_chaff",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "mig_29smt_9_19_killstreak": [
+   {
+    "default_first": 30,
+    "dispensers": [
+     30,
+     30
+    ],
+    "first": [
+     "flr",
+     "chff"
+    ],
+    "gun_index": [
+     0,
+     1
+    ],
+    "kind": "fixed",
+    "launcher": "countermeasure_split_launcher_jet_with_chaff.blk",
+    "max": 30,
+    "second": []
+   },
+   {
+    "default_first": 28,
+    "dispensers": [
+     28,
+     28
+    ],
+    "first": [
+     "flr",
+     "chff"
+    ],
+    "gun_index": [
+     2,
+     3
+    ],
+    "kind": "fixed",
+    "launcher": "countermeasure_large_split_launcher_jet_with_chaff.blk",
+    "max": 28,
+    "second": []
+   }
+  ],
+  "mig_35": [
+   {
+    "default_first": 16,
+    "dispensers": [
+     32,
+     32
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet_maw.blk",
+    "max": 32,
+    "second": [
+     {
+      "modification": "maw_countermeasures_launcher_chaff_large",
+      "set": "maw_countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "mirage_2000_5eg_mk2_greece": [
+   {
+    "default_first": 4,
+    "dispensers": [
+     8,
+     8
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet_maw.blk",
+    "max": 8,
+    "second": [
+     {
+      "modification": "maw_countermeasures_launcher_chaff_large",
+      "set": "maw_countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "mirage_2000_5ei": [
+   {
+    "default_first": 4,
+    "dispensers": [
+     8,
+     8
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet_maw.blk",
+    "max": 8,
+    "second": [
+     {
+      "modification": "maw_countermeasures_launcher_chaff_large",
+      "set": "maw_countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "mirage_2000_5f": [
+   {
+    "default_first": 4,
+    "dispensers": [
+     8,
+     8
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet_maw.blk",
+    "max": 8,
+    "second": [
+     {
+      "modification": "maw_countermeasures_launcher_chaff_large",
+      "set": "maw_countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "mirage_4000": [],
+  "rafale_c_f3": [
+   {
+    "default_first": 9,
+    "dispensers": [
+     18,
+     18
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_launcher_jet_maw.blk",
+    "max": 18,
+    "second": [
+     {
+      "modification": "maw_countermeasures_launcher_chaff",
+      "set": "maw_countermeasures_launcher_chaff",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   },
+   {
+    "default_first": 4,
+    "dispensers": [
+     8,
+     8
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     2,
+     3
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet_maw.blk",
+    "max": 8,
+    "second": [
+     {
+      "modification": "maw_countermeasures_launcher_chaff_large",
+      "set": "maw_countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "rafale_eg_greece": [
+   {
+    "default_first": 9,
+    "dispensers": [
+     18,
+     18
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_launcher_jet_maw.blk",
+    "max": 18,
+    "second": [
+     {
+      "modification": "maw_countermeasures_launcher_chaff",
+      "set": "maw_countermeasures_launcher_chaff",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   },
+   {
+    "default_first": 4,
+    "dispensers": [
+     8,
+     8
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     2,
+     3
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet_maw.blk",
+    "max": 8,
+    "second": [
+     {
+      "modification": "maw_countermeasures_launcher_chaff_large",
+      "set": "maw_countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "rafale_m_f3r": [
+   {
+    "default_first": 9,
+    "dispensers": [
+     18,
+     18
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_launcher_jet_maw.blk",
+    "max": 18,
+    "second": [
+     {
+      "modification": "maw_countermeasures_launcher_chaff",
+      "set": "maw_countermeasures_launcher_chaff",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   },
+   {
+    "default_first": 4,
+    "dispensers": [
+     8,
+     8
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     2,
+     3
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet_maw.blk",
+    "max": 8,
+    "second": [
+     {
+      "modification": "maw_countermeasures_launcher_chaff_large",
+      "set": "maw_countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "saab_jas39a": [
+   {
+    "default_first": 10,
+    "dispensers": [
+     20,
+     20,
+     20,
+     20
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1,
+     2,
+     3
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet.blk",
+    "max": 20,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff_large",
+      "set": "countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "saab_jas39c": [
+   {
+    "default_first": 10,
+    "dispensers": [
+     20,
+     20,
+     20,
+     20,
+     6,
+     6
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet.blk",
+    "max": 20,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff_large",
+      "set": "countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "saab_jas39c_hungary": [
+   {
+    "default_first": 10,
+    "dispensers": [
+     20,
+     20,
+     20,
+     20
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1,
+     2,
+     3
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet.blk",
+    "max": 20,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff_large",
+      "set": "countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "saab_jas39c_south_africa": [
+   {
+    "default_first": 10,
+    "dispensers": [
+     20,
+     20,
+     20,
+     20,
+     6,
+     6
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet.blk",
+    "max": 20,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff_large",
+      "set": "countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "saab_jas39c_thailand": [
+   {
+    "default_first": 10,
+    "dispensers": [
+     20,
+     20,
+     20,
+     20
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1,
+     2,
+     3
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet.blk",
+    "max": 20,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff_large",
+      "set": "countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "saab_jas39d": [
+   {
+    "default_first": 10,
+    "dispensers": [
+     20,
+     20,
+     20,
+     20,
+     6,
+     6
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet.blk",
+    "max": 20,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff_large",
+      "set": "countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "saab_jas39e": [
+   {
+    "default_first": 20,
+    "dispensers": [
+     40,
+     40,
+     6,
+     6
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1,
+     2,
+     3
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet.blk",
+    "max": 40,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff_large",
+      "set": "countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "sea_harrier_fa2": [
+   {
+    "default_first": 15,
+    "dispensers": [
+     30,
+     30
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_split_launcher_jet.blk",
+    "max": 30,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff",
+      "set": "countermeasures_launcher_chaff",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "su_27": [
+   {
+    "default_first": 48,
+    "dispensers": [
+     96
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet.blk",
+    "max": 96,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff_large",
+      "set": "countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "su_27sm": [
+   {
+    "default_first": 48,
+    "dispensers": [
+     96
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet.blk",
+    "max": 96,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff_large",
+      "set": "countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "su_30mk2v_venezuela": [
+   {
+    "default_first": 24,
+    "dispensers": [
+     48,
+     48
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet.blk",
+    "max": 48,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff_large",
+      "set": "countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "su_30mkk": [
+   {
+    "default_first": 24,
+    "dispensers": [
+     48,
+     48
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet.blk",
+    "max": 48,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff_large",
+      "set": "countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "su_30mkm": [
+   {
+    "default_first": 49,
+    "dispensers": [
+     98
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet.blk",
+    "max": 98,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff_large",
+      "set": "countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "su_30sm": [
+   {
+    "default_first": 49,
+    "dispensers": [
+     98
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet.blk",
+    "max": 98,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff_large",
+      "set": "countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "su_30sm2": [
+   {
+    "default_first": 49,
+    "dispensers": [
+     98
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet.blk",
+    "max": 98,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff_large",
+      "set": "countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "su_33": [
+   {
+    "default_first": 24,
+    "dispensers": [
+     48
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet.blk",
+    "max": 48,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff_large",
+      "set": "countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "su_34": [
+   {
+    "default_first": 49,
+    "dispensers": [
+     98
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet.blk",
+    "max": 98,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff_large",
+      "set": "countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ],
+  "tornado_f3_late": [
+   {
+    "default_first": 8,
+    "dispensers": [
+     16,
+     16
+    ],
+    "first": [
+     "flr"
+    ],
+    "gun_index": [
+     0,
+     1
+    ],
+    "kind": "pair",
+    "launcher": "countermeasure_large_split_launcher_jet.blk",
+    "max": 16,
+    "second": [
+     {
+      "modification": "countermeasures_launcher_chaff_large",
+      "set": "countermeasures_launcher_chaff_large",
+      "types": [
+       "chff"
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}
