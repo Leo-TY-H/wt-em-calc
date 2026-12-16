@@ -41,7 +41,7 @@ OBJECTS = {  # name: (base, size)
     'aux3': (0x300230000, 0x4000), 'aux4': (0x300240000, 0x4000), 'aux5': (0x300250000, 0x4000),
     'aux6': (0x300260000, 0x4000), 'aux7': (0x300270000, 0x4000), 'aux8': (0x300280000, 0x4000),
     'aux9': (0x300290000, 0x4000),
-    'decoy': (0x3002a0000, 0x4000), 'scene': (0x3002b0000, 0x1000),
+    'decoy': (0x3002a0000, 0x4000), 'scene': (0x3002b0000, 0x1000), 'thread': (0x3002c0000, 0x1000),
     'stack': (0x300100000, 0x40000),
 }
 STOP = 0x3000f0000
@@ -50,7 +50,7 @@ ALLOCATE = STOP + 0x118  # slot +18 of the stand-in allocator's vtable at STOP+0
 
 class Scalar:
     """The game's own sinf, cosf, acosf and asinf in a separate emulator, so a call leaves no trace in the run."""
-    ENTRY = {0x146c6fc60, 0x146c70360, 0x146c714f4, 0x146c70c90}
+    ENTRY = {0x146c6fc60, 0x146c70360, 0x146c714f4, 0x146c70c90, 0x146c2f9a0, 0x146c6e9a0, 0x146c6f868, 0x146c70a4c}
 
     def __init__(self, im):
         self.im = im
@@ -67,12 +67,13 @@ class Scalar:
         m.mem_write(page, b''.join((self.im.read(page + o, 0x40) or bytes(0x40)).ljust(0x40, b'\0') for o in range(0, 0x1000, 0x40)))
         return True
 
-    def __call__(self, entry, bits):
+    def __call__(self, entry, bits, second=0):
         sp = 0x1e008
         self.m.mem_write(sp, struct.pack('<Q', 0x1f000))
         self.m.reg_write(x.UC_X86_REG_RSP, sp)
         self.m.reg_write(x.UC_X86_REG_MXCSR, 0x1f80)
         self.m.reg_write(x.UC_X86_REG_XMM0, bits)
+        self.m.reg_write(x.UC_X86_REG_XMM1, second)
         self.m.emu_start(entry, 0x1f000, count=5000)
         if self.m.reg_read(x.UC_X86_REG_RIP) != 0x1f000:
             raise RuntimeError('scalar function did not return')
@@ -112,6 +113,10 @@ class Explore:
         self.m.hook_add(uc.UC_HOOK_MEM_READ, self.read)
         self.m.hook_add(uc.UC_HOOK_CODE, self.code)
         self.cache = {}
+        self.retired = []
+        self.m.reg_write(x.UC_X86_REG_GS_BASE, OBJECTS['thread'][0])  # gs:[0x58] -> TLS array -> one zero block
+        self.m.mem_write(OBJECTS['thread'][0] + 0x58, struct.pack('<Q', OBJECTS['thread'][0] + 0x100))
+        self.m.mem_write(OBJECTS['thread'][0] + 0x100, struct.pack('<16Q', *[OBJECTS['thread'][0] + 0x200] * 16))
 
     # -- memory
     def unmapped(self, m, access, address, size, value, _):
@@ -195,6 +200,8 @@ class Explore:
             return rcx
         return None
 
+    nan_hunt, nan_last, nan_at = None, {}, 0
+
     def code(self, m, address, size, _):
         if not self.tracing or not self.in_traced(address):
             return
@@ -205,6 +212,13 @@ class Explore:
         if self.path is not None and address not in self.path_seen:
             self.path_seen.add(address)
             self.path.append(address)
+        if self.nan_hunt is not None and len(self.nan_hunt) < 8:  # where values first stop being numbers
+            for r_ in range(16):
+                low = m.reg_read(x.UC_X86_REG_XMM0 + r_) & 0xffffffff
+                bad = (low & 0x7f800000) == 0x7f800000 and low & 0x7fffff and low != 0xffffffff and low != 0x7fffffff
+                if bad and not self.nan_last.get(r_): self.nan_hunt.append((r_, '%x' % self.nan_at))
+                self.nan_last[r_] = bad
+            self.nan_at = address
         ins = self.cache.get(address)
         if ins is None:
             ins = next(self.md.disasm(bytes(m.mem_read(address, size)), address))
@@ -241,7 +255,7 @@ class Explore:
             return
         if target in Scalar.ENTRY and not run:
             self.calls.append((address, target, 'scalar'))
-            m.reg_write(x.UC_X86_REG_XMM0, self.scalar(target, m.reg_read(x.UC_X86_REG_XMM0) & 0xffffffff))
+            m.reg_write(x.UC_X86_REG_XMM0, self.scalar(target, m.reg_read(x.UC_X86_REG_XMM0) & 0xffffffff, m.reg_read(x.UC_X86_REG_XMM1) & 0xffffffff))
             m.reg_write(x.UC_X86_REG_RAX, 0)
             m.reg_write(x.UC_X86_REG_RIP, address + ins.size)
             return
@@ -262,6 +276,21 @@ class Explore:
             m.mem_write(scene, struct.pack('<Q', n + 1))
             m.mem_write(wrapper + 0x10, b'\x01')
             m.reg_write(x.UC_X86_REG_RAX, 0)
+            m.reg_write(x.UC_X86_REG_RIP, address + ins.size)
+            return
+        if target == 0x140fba740:  # water under the decoy: none, so the game's own sentinel and flag 0
+            self.calls.append((address, target, 'water'))
+            m.reg_write(x.UC_X86_REG_XMM0, f32(-1e10))
+            m.reg_write(x.UC_X86_REG_RAX, 0)
+            m.reg_write(x.UC_X86_REG_RIP, address + ins.size)
+            return
+        if target in (0x1405eeaf0, 0x1405ee9f0):  # the scene drops the decoy: active byte 0
+            self.calls.append((address, target, 'retire'))
+            scene, rocket = OBJECTS['scene'][0], self.reg('rcx')
+            rows = struct.unpack('<32Q', m.mem_read(scene + 8, 256))
+            m.mem_write(scene + 0x200 + rows.index(rocket), b'\0')
+            m.reg_write(x.UC_X86_REG_RAX, 0)
+            m.reg_write(x.UC_X86_REG_XMM0, 0)
             m.reg_write(x.UC_X86_REG_RIP, address + ins.size)
             return
         library = self.library(target)
@@ -302,6 +331,71 @@ class Explore:
     def image(self, name):
         base, size = OBJECTS[name]
         return bytes(self.m.mem_read(base, size))
+
+
+def fly(e, args, time, step, snapshot, start_objects):
+    """Run the projectile pass for N ticks. The scene object holds: +0 count, +8 decoys,
+    +200 active bytes, +240 query indices, +300 the pass's captures and chunk, +400 the
+    published-segment rows, +780 a zero resource for the registry the presentation reads."""
+    ticks = int(args[args.index('--fly') + 1])
+    dump = Path(args[args.index('--fly-dump') + 1]) if '--fly-dump' in args else None
+    scene = OBJECTS['scene'][0]
+    count = struct.unpack('<Q', e.m.mem_read(scene, 8))[0]
+    captures, chunk, arrays = scene + 0x300, scene + 0x340, scene + 0x350
+    level = struct.unpack('<Q', e.m.mem_read(OBJECTS['world'][0] + 0x3d8, 8))[0]
+    e.m.mem_write(scene + 0x200, b'\1' * count)
+    e.m.mem_write(captures, struct.pack('<5Q', scene + 0x380, scene + 0x390, scene + 0x394, scene + 0x398, 0))
+    e.m.mem_write(chunk, struct.pack('<HHIQ', 0, 0, count, arrays))
+    e.m.mem_write(arrays, struct.pack('<3Q', scene + 8, scene + 0x200, scene + 0x240))
+    e.m.mem_write(scene + 0x378, struct.pack('<2Q', captures, level))
+    e.m.mem_write(scene + 0x394, struct.pack('<f', step))
+    e.image_write(0x147b99888, struct.pack('<QQI', 0, scene + 0x400, 8))
+    blank = scene + 0x780                                   # registry 147ba3620: an all-zero resource
+    e.m.mem_write(blank, struct.pack('<2Q', blank + 0x10, blank + 0x10))
+    e.image_write(0x147ba3620, struct.pack('<Q', blank))
+    e.calls.clear(); e.reads.clear(); e.globals.clear(); e.wild.clear()
+    sp = OBJECTS['stack'][0] + OBJECTS['stack'][1] - 0x2000
+    general = [getattr(x, 'UC_X86_REG_' + r) for r in 'RAX RBX RDX RSI RDI RBP R8 R9 R10 R11 R12 R13 R14 R15'.split()]
+    first = []
+    for k in range(1, ticks + 1):
+        for r in general: e.m.reg_write(r, 0)
+        for r in range(16): e.m.reg_write(x.UC_X86_REG_XMM0 + r, 0)
+        when = time + k * step
+        if k == 1:
+            e.m.mem_write(sp, struct.pack('<Q', STOP))
+            snapshot()
+        e.write('world', 0x2e0, '<d', when)
+        e.m.mem_write(scene + 0x390, struct.pack('<f', when))
+        e.image_write(0x147b99888, struct.pack('<Q', 0))
+        before = len(e.calls)
+        error, rip = e.start(0x140308040, {'rcx': scene + 0x378, 'rdx': chunk})
+        rocket = struct.unpack('<Q', e.m.mem_read(scene + 8, 8))[0]
+        body = struct.unpack('<31f', bytes(e.m.mem_read(rocket + 0x244, 124)))
+        active = bytes(e.m.mem_read(scene + 0x200, count))
+        done = not any(active)
+        if k <= 2 or k % 24 == 0 or error or done:
+            print('tick %d: %s pos %.2f %.2f %.2f vel %.2f %.2f %.2f time %.4f active %s | services %s' % (
+                k, error or 'ok', *body[:3], *body[7:10], body[13], active.hex(),
+                ' '.join(sorted({'%x' % t_ for s_, t_, r_ in e.calls[before:] if r_ is not True and t_}))))
+        if error:
+            print('  stopped at %x' % rip, ['%x->%x' % (w[0], w[1]) for w in e.wild[:3]]); break
+        if k == 1 and '--reads' in args:
+            for (ad, sz), rp in sorted(e.globals.items()):
+                print('  global %x size %d = %s by %x' % (ad, sz, bytes(e.m.mem_read(ad, min(sz, 8)))[::-1].hex(), rp))
+            for (nm, of, sz), rp in sorted(e.reads.items()):
+                if nm not in ('heap', 'decoy', 'scene'):
+                    print('  %s+%x size %d = %s by %x' % (nm, of, sz, bytes(e.m.mem_read(OBJECTS[nm][0] + of, min(sz, 8)))[::-1].hex(), rp))
+        if done: break
+    if dump:
+        dump.mkdir(parents=True, exist_ok=True)
+        pages = sorted(p_ for p_ in e.initial if e.im.section(p_) != '.text')
+        def pack(regions):
+            return struct.pack('<I', len(regions)) + b''.join(struct.pack('<QQI', b_, len(d_), w_) + d_ for b_, d_, w_ in regions)
+        head = struct.pack('<6Q', 0x140308040, scene + 0x378, chunk, 0, 0, sp)
+        (dump / 'start.bin').write_bytes(head + pack([(OBJECTS[n][0], start_objects[n], 1) for n in OBJECTS] + [(p_, e.initial[p_], 1) for p_ in pages]))
+        (dump / 'final_original.bin').write_bytes(pack([(OBJECTS[n][0], e.image(n), 1) for n in OBJECTS] + [(p_, bytes(e.m.mem_read(p_, 0x1000)), 1) for p_ in pages]))
+        (dump / 'calls_original.txt').write_text(''.join('%x %x\n' % (s, t_ or 0) for s, t_, run in e.calls if run is False or isinstance(run, str)))
+        (dump / 'fly.txt').write_text('%d %r %r\n' % (k, time, step))
 
 
 def f32(v):
@@ -415,6 +509,8 @@ def main():
         e.image_write(0x148037658, struct.pack('<I', 2))
         e.image_write(0x148037c04, struct.pack('<IQQ', 0, entities + 0x110, entities + 0x100))  # deferred message ring
         e.write('config', 0x2814, '<f', 1.0)      # gameparams rocketArcadeTimeLifeMult
+        e.write('config', 0x2d20, '<f', -1.0)     # gameparams rocketDetonationDepth (default, off)
+        e.write('config', 0x1d84, '<I', 48)       # gameparams missileMaxTicksPerFrame (the loader's default)
         e.write('settings', 0x35, '<B', 1)        # realistic gunnery (inferred, recovery-gun-state.md)
         e.image_write(0x148037590, struct.pack('<Q', table))
         e.image_write(0x148037598, struct.pack('<Q', table + 8))
@@ -423,9 +519,10 @@ def main():
         e.image_write(0x148036110, struct.pack('<Q', table + 0x20))
     if '--pose' in args:  # aircraft at the old and the new tick: {double position[3], float quaternion[4]}, velocities
         q = (0.0, 0.0, 0.17364818, 0.98480775)
+        height = float(args[args.index('--height') + 1]) if '--height' in args else 3000.0
         v = (250.0, 12.0, -3.0)
         for k, name in enumerate(('arg2', 'arg3')):
-            e.write(name, 0, '<3d4f', 1000.0 + k * step * v[0], 3000.0 + k * step * v[1], 500.0 + k * step * v[2], *q)
+            e.write(name, 0, '<3d4f', 1000.0 + k * step * v[0], height + k * step * v[1], 500.0 + k * step * v[2], *q)
         for name in ('arg4', 'arg5'):
             e.write(name, 0, '<3f', *v)
         for field in (0x98, 0xc8, 0xf8, 0x128, 0x158, 0x188, 0x1b8):  # identity mount frames
@@ -492,6 +589,8 @@ def main():
             json.dump(data, open(name, 'w'), indent=0)
             one = [k for k, v in data['branches'].items() if len(v) == 1]
             print('coverage: %d instructions, %d conditional jumps, %d seen one way only' % (len(data['instructions']), len(data['branches']), len(one)))
+    if '--fly' in args:  # N ticks of the game's projectile pass 140308040 over the created decoys
+        fly(e, args, time, step, snapshot, start_objects)
     if path_file:
         lines = []
         counts = {}

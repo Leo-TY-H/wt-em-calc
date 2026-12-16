@@ -46,6 +46,16 @@ FUNCTIONS = {
     0x14142ea50: 'rocket_physics_init', 0x141416040: 'rocket_setup', 0x141424cf0: 'shell_first_frame',
     0x143459340: 'frame_interpolate', 0x14142f3c0: 'shell_start', 0x143c40380: 'launch_velocity',
     0x143c40890: 'launch_quaternion',
+    # the projectile pass over all decoys, and one decoy's frame with its lifetime test
+    0x140308040: 'move_rockets', 0x141413990: 'rocket_frame', 0x14141ee10: 'shell_frame', 0x14084b000: 'vector_is_bad',
+    0x1413d4410: 'rocket_path_length', 0x1400ec570: 'leaf_false',
+    # the decoy's movement: virtual +110, the fixed-step scheduler, one step, forces, body
+    0x141412fb0: 'rocket_advance', 0x1414242e0: 'shell_catch_up', 0x141424600: 'shell_visual_frame',
+    0x141424910: 'visual_position', 0x1414133b0: 'rocket_step', 0x141412180: 'rocket_forces',
+    0x1414251a0: 'shell_body', 0x143456880: 'body_dynamics', 0x14143df10: 'rocket_star',
+    0x1414282c0: 'shell_assist',
+    0x143c3f880: 'aero_coefficients', 0x143c3fae0: 'aero_forces', 0x143c3fe00: 'motor_thrust', 0x140640130: 'curve_at',
+    0x14023b4a0: 'handle_refresh', 0x140c3f460: 'fx_140c3f460', 0x140c3f570: 'fx_140c3f570',
     # dispersion, and admission with its active list
     0x1413e1110: 'gun_dispersion', 0x1437d95c0: 'dispersion_direction', 0x1413e18f0: 'gun_admit',
     0x1414d0e80: 'active_list_add', 0x1414d0f10: 'active_list_remove',
@@ -58,7 +68,7 @@ FUNCTIONS = {
 }
 # routines without an unwind entry: explicit end addresses
 LEAF = {0x14039c890: 0x14039ca14, 0x1413efa20: 0x1413efa30, 0x1413f0e20: 0x1413f0e37,
-        0x1414158d0: 0x1414158d8, 0x1413ef960: 0x1413efa12}
+        0x1414158d0: 0x1414158d8, 0x1413ef960: 0x1413efa12, 0x1413d4410: 0x1413d4419, 0x1400ec570: 0x1400ec573}
 SIGN = {'js': 'm.sign', 'jns': '!m.sign'}
 
 
@@ -98,6 +108,8 @@ class GunLower(Lower):
             put = lambda v: self.store(ins, o[0], v)
             if k in ('nop', 'cld'):
                 return ''
+            if k == 'mov' and ins.op_str.endswith('gs:[0x58]'):
+                return put('m.read(0x3002c0058ull,8)')  # the thread block's TLS array pointer
             if any(op.type == cs.x86.X86_OP_MEM and op.mem.segment for op in o):
                 return self.stop(ins, 'segment')
             if k.startswith('lock '):
@@ -107,6 +119,8 @@ class GunLower(Lower):
                 return 'if(!store_dwords(m))return false;'
             elif ins.prefix[0]:
                 return self.stop(ins, 'prefix')
+            if k == 'xadd':
+                return '{U64 old=' + get(0) + ',value=m.addsub(old,' + get(1) + f',{o[0].size},false);' + self.store(ins, o[1], 'old') + self.store(ins, o[0], 'value') + '}'
             if k == 'cmpxchg':
                 return ('{U64 old=' + get(0) + f',expected=m.reg(0,{o[0].size},0);m.compare(expected,old,{o[0].size});'
                         + 'if(m.zero){' + self.store(ins, o[0], get(1)) + '}else{' + f'm.reg(0,{o[0].size},0,old);' + '}}')
@@ -186,6 +200,14 @@ class GunLower(Lower):
                 return '{U64 value=' + get(1) + f'&Machine::mask({o[1].size});m.carry=m.sign=m.overflow=false;m.zero=value==0;' + put('U64(__builtin_popcountll(value))') + '}'
             if k == 'roundsd':
                 return f'{vec(0)}.d(0,round_double({vec(1)}.d(),{o[2].imm & 3}u));'
+            if k == 'cmpneqss':
+                return f'{vec(0)}.v[0]={vec(0)}.f(0)=={vec(1)}.f(0)?0u:0xffffffffu;'
+            if k == 'sqrtsd':
+                return f'{vec(0)}.d(0,__builtin_sqrt({vec(1)}.d()));'
+            if k == 'movhlps':
+                return f'{vec(0)}.q(0,{vec(1)}.q(1));'
+            if k == 'mul' and o[0].size == 8:
+                return '{unsigned __int128 value=(unsigned __int128)m.g[0]*(' + get(0) + ');m.g[0]=(U64)value;m.g[2]=(U64)(value>>64);m.carry=m.overflow=m.g[2]!=0;}'
             if k == 'int3':
                 return 'm.failed=true;return false;'
             return super().emit(ins)
