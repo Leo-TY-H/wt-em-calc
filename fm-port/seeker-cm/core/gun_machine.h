@@ -13,6 +13,10 @@ bool service(Machine& m,U64 target,U64 site);
 // Generated: runs a lowered routine by its game address.
 bool lowered(Machine& m,U64 target,bool& known);
 bool is_lowered(U64 target);
+// Address of the first block not entered because the run had already failed; the cause
+// is in the block before it.
+inline U64 stop_address=0;
+inline bool stopped(U64 address){if(!stop_address)stop_address=address;return false;}
 // A jump that leaves its routine: the target returns to this routine's caller.
 inline bool tail(Machine& m,U64 target,U64 site){
     bool known=false;bool ok=lowered(m,target,known);if(known)return ok;

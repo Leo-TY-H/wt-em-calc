@@ -48,9 +48,41 @@ STOP = 0x3000f0000
 ALLOCATE = STOP + 0x118  # slot +18 of the stand-in allocator's vtable at STOP+0x100 range
 
 
+class Scalar:
+    """The game's own sinf, cosf, acosf and asinf in a separate emulator, so a call leaves no trace in the run."""
+    ENTRY = {0x146c6fc60, 0x146c70360, 0x146c714f4, 0x146c70c90}
+
+    def __init__(self, im):
+        self.im = im
+        self.m = uc.Uc(uc.UC_ARCH_X86, uc.UC_MODE_64)
+        self.m.mem_map(0x10000, 0x10000)
+        self.m.mem_write(0x1f000, b'\xc3')
+        self.m.hook_add(uc.UC_HOOK_MEM_UNMAPPED, self.page)
+
+    def page(self, m, access, address, size, value, _):
+        page = address & ~0xfff
+        if not self.im.section(page):
+            return False
+        m.mem_map(page, 0x1000)
+        m.mem_write(page, b''.join((self.im.read(page + o, 0x40) or bytes(0x40)).ljust(0x40, b'\0') for o in range(0, 0x1000, 0x40)))
+        return True
+
+    def __call__(self, entry, bits):
+        sp = 0x1e008
+        self.m.mem_write(sp, struct.pack('<Q', 0x1f000))
+        self.m.reg_write(x.UC_X86_REG_RSP, sp)
+        self.m.reg_write(x.UC_X86_REG_MXCSR, 0x1f80)
+        self.m.reg_write(x.UC_X86_REG_XMM0, bits)
+        self.m.emu_start(entry, 0x1f000, count=5000)
+        if self.m.reg_read(x.UC_X86_REG_RIP) != 0x1f000:
+            raise RuntimeError('scalar function did not return')
+        return self.m.reg_read(x.UC_X86_REG_XMM0) & 0xffffffff
+
+
 class Explore:
     def __init__(self, execute=()):
         self.im = Image()
+        self.scalar = Scalar(self.im)
         self.md = cs.Cs(cs.CS_ARCH_X86, cs.CS_MODE_64)
         self.md.detail = True
         self.m = uc.Uc(uc.UC_ARCH_X86, uc.UC_MODE_64)
@@ -207,6 +239,12 @@ class Explore:
             m.reg_write(x.UC_X86_REG_RAX, pointer)
             m.reg_write(x.UC_X86_REG_RIP, address + ins.size)
             return
+        if target in Scalar.ENTRY and not run:
+            self.calls.append((address, target, 'scalar'))
+            m.reg_write(x.UC_X86_REG_XMM0, self.scalar(target, m.reg_read(x.UC_X86_REG_XMM0) & 0xffffffff))
+            m.reg_write(x.UC_X86_REG_RAX, 0)
+            m.reg_write(x.UC_X86_REG_RIP, address + ins.size)
+            return
         library = self.library(target)
         if library is not None:
             self.calls.append((address, target, 'library'))
@@ -354,6 +392,15 @@ def main():
         e.m.mem_write(table + 0x20, struct.pack('<Q', table + 0x30))
         e.m.mem_write(table + 0x30, b''.join(struct.pack('<Q', STOP + 0x100 + 8 * k) for k in range(12)))
         e.image_write(0x148036110, struct.pack('<Q', table + 0x20))
+    if '--pose' in args:  # aircraft at the old and the new tick: {double position[3], float quaternion[4]}, velocities
+        q = (0.0, 0.0, 0.17364818, 0.98480775)
+        v = (250.0, 12.0, -3.0)
+        for k, name in enumerate(('arg2', 'arg3')):
+            e.write(name, 0, '<3d4f', 1000.0 + k * step * v[0], 3000.0 + k * step * v[1], 500.0 + k * step * v[2], *q)
+        for name in ('arg4', 'arg5'):
+            e.write(name, 0, '<3f', *v)
+        for field in (0x98, 0xc8, 0xf8, 0x128, 0x158, 0x188, 0x1b8):  # identity mount frames
+            e.write('gun', field, '<12f', 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
     register = None
     for i, a_ in enumerate(args):
         if a_ == '--register':  # KIND,INDEX: register the gun with the controller (aux8) first
@@ -444,6 +491,13 @@ def main():
         (dump / 'final_original.bin').write_bytes(pack(final))
         (dump / 'calls_original.txt').write_text(''.join('%x %x\n' % (s, t_ or 0) for s, t_, run in e.calls if run is False or isinstance(run, str)))
         print('dump: %d regions, %d image pages, error %s' % (len(regions), len(data_pages), error))
+    if '--decoy' in args:  # the body of the decoy the run created
+        heap = e.image('heap')
+        at = heap.find(struct.pack('<Q', 0x146d9b1c0))
+        if at >= 0:
+            for name, off in (('current +244', 0x244), ('previous +1c8', 0x1c8)):
+                print('decoy %s:' % name, ' '.join('%.6g' % v_ for v_ in struct.unpack_from('<14f', heap, at + off)))
+            print('decoy birth +384 %.6g lifetime +75c %.6g caliber +150 %.6g seed +45c %x' % (*struct.unpack_from('<f', heap, at + 0x384), *struct.unpack_from('<f', heap, at + 0x75c), *struct.unpack_from('<f', heap, at + 0x150), *struct.unpack_from('<I', heap, at + 0x45c)))
     after = e.image('gun')
     changed = [i for i in range(len(after)) if after[i] != before[i]]
     runs = []

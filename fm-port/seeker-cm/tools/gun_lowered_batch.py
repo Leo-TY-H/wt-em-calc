@@ -26,6 +26,8 @@ SCENARIOS = {
     # a flare and a chaff round with the records the game's loaders produce: the whole chain
     'flare': ['--register', '10,2', '--create', '--real', '9'],
     'chaff': ['--register', '10,2', '--create', '--real', '10'],
+    'flare_moving': ['--register', '10,2', '--create', '--real', '9', '--pose'],
+    'chaff_moving': ['--register', '10,2', '--create', '--real', '10', '--pose'],
     'last_round': ['--register', '10,2', '--create', '--real', '9', '--set', 'params+130=0100000001000000', '--set', 'gun+2c0=0100'],
     'release': [],
     'idle': ['--set', 'gun+528=00', '--set', 'gun+52a=00', '--set', 'gun+630=00000000'],

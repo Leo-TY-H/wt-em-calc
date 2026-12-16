@@ -40,14 +40,23 @@ FUNCTIONS = {
     # the decoy object: constructor, reset, property binding
     0x14141d8e0: 'shell_construct', 0x14141de80: 'shell_reset', 0x1414174a0: 'rocket_bind_properties',
     0x1414197e0: 'rocket_method_a', 0x141419950: 'rocket_method_b',
+    # its setup: guidance gate, launch velocity and variation, first frame record
+    0x14142ea50: 'rocket_physics_init', 0x141416040: 'rocket_setup', 0x141424cf0: 'shell_first_frame',
+    0x143459340: 'frame_interpolate', 0x14142f3c0: 'shell_start', 0x143c40380: 'launch_velocity',
+    0x143c40890: 'launch_quaternion',
+    # dispersion, and admission with its active list
+    0x1413e1110: 'gun_dispersion', 0x1437d95c0: 'dispersion_direction', 0x1413e18f0: 'gun_admit',
+    0x1414d0e80: 'active_list_add', 0x1414d0f10: 'active_list_remove',
     # small gun methods the routines above call
     0x1413df650: 'gun_method_a8', 0x14144d6d0: 'gun_damaged', 0x14144ee60: 'gun_model_available',
     0x1404ecc60: 'frame_blend', 0x14144ac70: 'gun_emitter_bits', 0x140fdebd0: 'owner_float',
     0x1413de530: 'gun_available', 0x1413df120: 'gun_shot_delay', 0x1413de780: 'gun_method_c8',
     0x14039c890: 'frame_from_doubles', 0x1413efa20: 'gun_angular_rate', 0x1413f0e20: 'gun_capacity',
+    0x1414158d0: 'rocket_properties', 0x1413ef960: 'gun_entry',
 }
 # routines without an unwind entry: explicit end addresses
-LEAF = {0x14039c890: 0x14039ca14, 0x1413efa20: 0x1413efa30, 0x1413f0e20: 0x1413f0e37}
+LEAF = {0x14039c890: 0x14039ca14, 0x1413efa20: 0x1413efa30, 0x1413f0e20: 0x1413f0e37,
+        0x1414158d0: 0x1414158d8, 0x1413ef960: 0x1413efa12}
 SIGN = {'js': 'm.sign', 'jns': '!m.sign'}
 
 
@@ -239,7 +248,7 @@ class GunLower(Lower):
                 end = j + 1
                 while end < len(instructions) and instructions[end].address not in targets:
                     end += 1
-                lines.append(f'L{i.address:x}: if(!m.step({end - j}))return false;')
+                lines.append(f'L{i.address:x}: if(!m.step({end - j}))return stopped({self.integer(i.address)});')
             body = self.emit(i)
             if i.mnemonic.startswith('j') and i.operands[0].type == cs.x86.X86_OP_IMM and i.mnemonic != 'jmp' and i.operands[0].imm not in starts:
                 body = self.stop(i, 'conditional jump out of the routine')
