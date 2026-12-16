@@ -208,6 +208,23 @@ struct Engine {
         }
         return n;
     }
+    // What the dispensers add to the aircraft, as the collector 1431a06f0 asks for it: one
+    // 36-byte row per dispenser (mass at 0, position at 14/18/1c, word ff00 at 20), and the sum
+    // of their drag coefficients. Valid between ticks.
+    unsigned mass_rows(U8* out,float& drag){
+        drag=0.f;
+        for(unsigned j=0;j<gun_count;++j){
+            U8* row=out+36*j;for(unsigned k=0;k<36;++k)row[k]=0;
+            U64 position=layout::stack+0x100;   // scratch outside the digest
+            if(!call(0x1413ef750ull,layout::gun+0x1000*j,position))return 0;
+            float mass=machine.x[0].f(0);__builtin_memcpy(row,&mass,4);
+            for(unsigned k=0;k<3;++k){float v=rf(position+4*k);__builtin_memcpy(row+0x14+4*k,&v,4);}
+            row[0x21]=0xff;
+            if(!call(0x1413ef900ull,layout::gun+0x1000*j))return 0;
+            drag+=machine.x[0].f(0);
+        }
+        return gun_count;
+    }
     int remaining(unsigned gun_index,unsigned group){return int(rd(layout::params+0x1000*gun_index+0x134+0xa0*group,4));}
     U64 digest(){
         // FNV-1a over 8-byte words of all state: objects, heap in use, image pages, controls
@@ -250,7 +267,9 @@ struct Engine {
         case 0x1403b93b0ull:return answer(0,1.f);                                   // reload factor of an undamaged weapon
         case 0x1403b5cf0ull:return answer(0xffffffffull,0.f);                       // no loaded-round component
         case 0x140fba740ull:return answer(0,-1e10f);                                // no water
-        // No entity component says the weapon is damaged or jammed.
+        // No entity component says the weapon is damaged or jammed, and an aircraft has no
+        // ammunition stowage to take the next round from (ammo_stowage__weaponAmmoCount).
+        case 0x1403b63a0ull:
         case 0x1403b7cd0ull:case 0x1403b82c0ull:
         // Presentation, sound, script events, profiler, log, and the collision query, which a
         // countermeasure's properties exclude from any effect on it (current-cm-collision.md).

@@ -258,3 +258,23 @@ height `140fba740`, event delivery and registration `1405ee490` (which lead to t
 notification and the active decoy), the delayed call `1430d6670`, dispersion `1413e1110`,
 sine and cosine, and admission `1413e18f0` at the end of the body. The loader's parameter
 block is still hand-set for the fields the run reads.
+
+### State on 2026-12-16: the core runs whole ticks
+
+Superseding sections 1 and 8 where they differ:
+
+- **No hand-set state.** `tools/cm_unit_image.py` runs the game's own launcher, ammunition
+  and gun loaders in Unicorn for each jet and saves the memory image (95 jets, one 45 KB
+  pack, `tools/cm_pack_units.py`). Layout: `core/cm_layout.h`.
+- **The engine** is `core/cm_engine.h`: keys and control records, the checked selector
+  over a view of the image, then the lowered queue, admission, per-gun update and
+  projectile pass (`140308040`). 89 routines are lowered.
+- **Pose as input.** The host passes the 88-byte pose of the tick (FM `+1558`, `+15b0`,
+  `+15e0`); the module imports nothing. `cm_live.mjs` reads it through `fm_sensor_read`.
+- **Speed.** The lowered code keeps its registers in locals, builds executable constants
+  in, and uses machine vectors. Same digests as the first version, four times faster.
+- The first tick refreshes the guns after the keys are handled, so a key on tick 1 is
+  ignored.
+- The library math uses the game's branch for processors without FMA (`147b672f8` = 0).
+  Wasm has no FMA. On a processor with it the game takes the other branch; results can
+  differ in the last bit of a sine.

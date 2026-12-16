@@ -66,6 +66,12 @@ export class CmCore {
     if (code) throw new Error(`countermeasure core stopped: code ${code} at ${this.x.cm_fault().toString(16)}`);
   }
 
+  // Bytes for the flight model: 36 per dispenser (its resource row), and the drag sum.
+  mass() {
+    const n = this.x.cm_mass();
+    return { rows: this.bytes().slice(0, 36 * n), drag: this.view().getFloat32(36 * n, true) };
+  }
+
   // Rounds left: flares and chaff over all dispensers. A fixed mix counts as `mixed`.
   counts() {
     const out = { flares: 0, chaff: 0, mixed: 0 };

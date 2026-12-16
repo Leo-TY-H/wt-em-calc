@@ -19,7 +19,10 @@ import gun_explore as g
 
 HERE = Path(__file__).resolve().parent
 OUT = u.ROOT / 'outputs' / 'seeker-cm-recovery' / 'engine-check'
-DEFAULT = ['av_8b_plus:R.R.T.B.RRR.TT.R=40', 'saab_jas39c:R.R.R.T.T.T.B.B.R.T=1000']
+DEFAULT = [  # one jet per kind of launcher set; the first flies until every decoy is gone
+    'av_8b_plus:..R..T..B=760', 'saab_jas39c:..R.R.T.B.RRR.TT.R=30', 'f_15c_baz_msip:..R.R.R.T.T.T.B.B=30',
+    'j_10a_killstreak:..R.T.B.R.R=30', 'f_16d_block_40_barak_2:..B.B.R.T=20', 'j_11a:..R.R.T.B=30',
+    'tornado_f3_late:..R.R.R.R.R.R.R.R.R.R.R.T=5', 'rafale_c_f3:..R.T.B.R.T.B=20']
 AT = {k: v[0] for k, v in u.LAYOUT.items()}
 
 
@@ -115,6 +118,12 @@ def main():
         if run.returncode:
             bad += 1; continue
         raw = (d / 'poses.bin').read_bytes()
+        if (OUT / 'cm-core.wasm').exists():
+            web = subprocess.run(['node', str(HERE / 'cm_core_node.mjs'), str(OUT / 'cm-core.wasm'), str(d / 'start.cmi'), str(d / 'poses.bin'), keys], capture_output=True, text=True)
+            pick = lambda text: [line.split('digest ')[1][:16] for line in text.splitlines() if line.startswith('tick ')]
+            same = pick(web.stdout) == pick(run.stdout) and bool(pick(run.stdout))
+            bad += not same
+            print('  browser build %s: %s' % ('gives the same digests' if same else 'DIFFERS', (web.stdout.strip().splitlines() or [web.stderr[-200:]])[-1]))
         requests = {}
         for line in (d / 'requests.txt').read_text().splitlines():
             v = list(map(int, line.split())); requests.setdefault(v[0], []).append(v[1:])

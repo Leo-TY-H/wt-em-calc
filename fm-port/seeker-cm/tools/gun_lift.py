@@ -49,6 +49,7 @@ FUNCTIONS = {
     0x143c40890: 'launch_quaternion',
     # the request queue, the round counter of +a8, and two small getters
     0x1413e13d0: 'gun_queue', 0x14144ed10: 'gun_rounds', 0x1413df9e0: 'entry_properties', 0x1413ef8f0: 'gun_external',
+    0x1413ef750: 'gun_mass', 0x1413ef900: 'gun_drag',
     # the projectile pass over all decoys, and one decoy's frame with its lifetime test
     0x140308040: 'move_rockets', 0x141413990: 'rocket_frame', 0x14141ee10: 'shell_frame', 0x14084b000: 'vector_is_bad',
     0x1413d4410: 'rocket_path_length', 0x1400ec570: 'leaf_false',
@@ -72,7 +73,7 @@ FUNCTIONS = {
 # routines without an unwind entry: explicit end addresses
 LEAF = {0x14039c890: 0x14039ca14, 0x1413efa20: 0x1413efa30, 0x1413f0e20: 0x1413f0e37,
         0x1414158d0: 0x1414158d8, 0x1413ef960: 0x1413efa12, 0x1413d4410: 0x1413d4419, 0x1400ec570: 0x1400ec573,
-        0x1413df9e0: 0x1413dfa3f, 0x1413ef8f0: 0x1413ef8ff}
+        0x1413df9e0: 0x1413dfa3f, 0x1413ef8f0: 0x1413ef8ff, 0x1413ef750: 0x1413ef8e2, 0x1413ef900: 0x1413ef925}
 # an access at a constant distance from the stack pointer: the frame is checked once on entry
 STACK = re.compile(r'm\.(readv?|writev?)\(\(m\.g\[4\]([+-]0x[0-9a-f]+ull)?\),')
 

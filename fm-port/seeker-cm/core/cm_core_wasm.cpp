@@ -31,6 +31,9 @@ CM_EXPORT(cm_start) void cm_start(unsigned shared_random,unsigned unit_id){engin
 CM_EXPORT(cm_step) int cm_step(unsigned key_bits,double time){EnginePose p;__builtin_memcpy(&p,input,sizeof p);return engine.step(key_bits,p,float(time),time);}
 // Live decoys as 60-byte rows (DecoyRow) in the buffer; returns how many.
 CM_EXPORT(cm_scene) unsigned cm_scene(){return engine.scene(reinterpret_cast<DecoyRow*>(input),sizeof input/sizeof(DecoyRow));}
+// Mass rows for the flight model's next refresh: 36 bytes per dispenser in the buffer, then
+// the drag sum as a float. Returns the number of rows. Not part of the digest.
+CM_EXPORT(cm_mass) unsigned cm_mass(){float drag;unsigned n=engine.mass_rows(input,drag);__builtin_memcpy(input+36*n,&drag,4);return n;}
 CM_EXPORT(cm_remaining) int cm_remaining(unsigned gun,unsigned group){return engine.remaining(gun,group);}
 CM_EXPORT(cm_digest) unsigned long long cm_digest(){return engine.digest();}
 CM_EXPORT(cm_fault) unsigned long long cm_fault(){return engine.unknown?engine.unknown:engine.fault;}

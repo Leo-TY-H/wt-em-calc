@@ -42,6 +42,7 @@ int main(int argc,char** argv){
             if(live && k==keys.size())for(unsigned j=0;j<live && j<6;++j)std::printf("  decoy %u type %u gun %u born %.4f life %.2f at %.2f %.2f %.2f velocity %.2f %.2f %.2f cloud %.3f\n",rows[j].id,rows[j].property,rows[j].gun,rows[j].birth,rows[j].lifetime,rows[j].position[0],rows[j].position[1],rows[j].position[2],rows[j].velocity[0],rows[j].velocity[1],rows[j].velocity[2],rows[j].cloud_radius);
         }
     }
+    {U8 mass[36*16];float drag;unsigned n=engine.mass_rows(mass,drag);float total=0,m;for(unsigned j=0;j<n;++j){__builtin_memcpy(&m,mass+36*j,4);total+=m;}std::printf("dispensers add %.3f kg, drag %.6f, digest after %016llx\n",total,drag,engine.digest());}
     std::fclose(log);std::fclose(poses);
     std::printf("%u ticks, most live %u, mean %.3f ms, worst %.3f ms\n",total,most,sum/total,worst);
     f=std::fopen((dir+"/memory.bin").c_str(),"wb");std::fwrite(engine.block,1,layout::size,f);

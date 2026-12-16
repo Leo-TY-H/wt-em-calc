@@ -1,0 +1,112 @@
+diff --git a/app/live/fm-worker.js b/app/live/fm-worker.js
+index 9baf59e..78a623f 100644
+--- a/app/live/fm-worker.js
++++ b/app/live/fm-worker.js
+@@ -18,10 +18,14 @@
+ // of the same tick (fm_look, scripts/fm_live/fm_page.cpp); both 0 unless the free-look input is held.
+ // camera = the game's third-person camera of the same tick (fm_camera, scripts/fm_live/fm_page.cpp): 12 binary32 values widened
+ // exactly, the view TM rows right, up, forward, position (world), then wk (the view's 1/tan(hfov/2)).
++// countermeasures (optional): the aircraft-side core cm-core.wasm (app/live/cm/) runs one tick after each fm_step_record,
++// on the pose of that same tick (position and attitude FM+0x1558, velocity +0x15B0, body rates +0x15E0, through
++// fm_sensor_read). It never writes to the flight model.
+ // Messages to the Worker:
+ //   {type: 'load', manifest: URL | object, base?: URL, digest?: 'none' | 'every' | 'final', cap_ticks?: 28800,
+ //    warm?: {ticks: K, log?: fm-input-log}, fuel_v?: 300000..1000000, view?: {mouse_sens, zoom_sens, mouse_smooth,
+-//    camera_mouse_speed, wk}, unit?: id, overlay?: {path, bytes, sha256, encoding: 'gzip' | 'raw', raw_bytes, raw_sha256}}
++//    camera_mouse_speed, wk}, unit?: id, overlay?: {path, bytes, sha256, encoding: 'gzip' | 'raw', raw_bytes, raw_sha256},
++//    cm?: {base: URL, manifest: URL, sliders?: {launcher file: value}, random: integer}}
+ //       fetch fm.wasm and the snapshot parts named in the manifest (app/live/fm/manifest.json), check
+ //       their SHA-256 and the raw snapshot's (gzip is decompressed with DecompressionStream), fm_start; with an
+ //       overlay (the unit's start state, FMOV 1 over that base snapshot, app/live/fm/units.json) the overlay file is
+@@ -37,11 +41,14 @@
+ //       Reply {type: 'ready', tick: 0, state10, game_time, aim, throttle, p2, load} (load.fuel_v, load.view: the values
+ //       applied or null;
+ //       load.unit, load.overlay_sha256: the unit and the raw overlay's SHA-256, null for the base snapshot).
+-//   {tick, dx, dy, wheel, keys8[, fl, hud][, aspect][, digest]}   the inputs of tick `tick` (= the last tick + 1; never skipped);
++//   {tick, dx, dy, wheel, keys8[, fl, hud][, aspect][, cm][, digest]}   the inputs of tick `tick` (= the last tick + 1; never skipped);
+ //       fl: the free-look input held (0/1, H-FL1), hud: the aim marker off the view (null/0/1, H-FL5), aspect: the view's
+ //       width / height as binary32 bits (null: none given, the model keeps the last; H-C2, FMIN flags bit 5). The tick runs as
+ //       one FMIN record through fm_step_record (dx, dy, wheel, dt_bits, keys8, flags = fminFlags(fl, hud), the harness
+ //       velocity echo), the record a native replay of the exported log runs.
++//       cm: the countermeasure keys held, bit 0 flares, bit 1 chaff (0 when absent).
++//       The reply's cm (null without a core): {counts: {flares, chaff, mixed}, decoys: [{id, chaff, gun, birth, lifetime,
++//       position, attitude, velocity, cloudRadius}]}; the digest reply's cm is the core's 64-bit state digest (hex).
+ //       Reply {tick, state10, game_time, aim, look, camera, throttle, p2, tick_ms}; p2 is the P2 digest of the state after the tick
+ //       (hex) when digest is 'every' or the message asks for it, else null (a digest costs about a second).
+ //       A model trap (env.fm_trap was called during fm_step): {tick, trap: code, error: fm_last_error
+@@ -56,6 +63,8 @@
+ //   {type: 'free'}     fm_free; reply {type: 'freed'}.
+ // A protocol or load failure replies {type: 'error', error} (internal: true when the message was a tick).
+ 
++import { CmLive } from './cm/cm_live.mjs';
++
+ const OUTS_GAME_TIME = 168;   // fm_state / fm_outs payload (302 B): game_time f64 (root+0x2D0)
+ const OUTS_AIM = 184;         // the same payload: aim yaw f32 [147A4D368] at +184, aim pitch f32 [147A4D36C] at +188
+ const OUTS_THROTTLE = 204;    // the same payload: engine 0 throttle f32 FM+0x852C (runtime/src/rt_p2.cpp k_out_fields)
+@@ -63,6 +72,7 @@ const DT_BITS = 0x3caaaaab;
+ const ROW_BYTES = 176;
+ 
+ let ex = null, mem = null, h = 0, trapCode = 0;
++let cm = null;
+ let tick = 0, capTicks = 28800, digestMode = 'none', trapped = null, failed = null;
+ let keysPtr = 0, rowPtr = 0, outsPtr = 0, targetPtr = 0, recPtr = 0, lookPtr = 0, cameraPtr = 0;
+ const FMIN_MAGIC = 0x4e494d46, FMIN_BYTES = 88;
+@@ -181,6 +191,17 @@ async function loadOverlay(root, ov) {
+   return [ptr, raw.length, rh];
+ }
+ 
++// The countermeasure core for the unit: files and their SHA-256 from app/live/cm/manifest.json. Started after the start
++// hooks, before tick 1. null for a jet without dispensers.
++async function loadCm(c, unit) {
++  const url = new URL(c.manifest, c.base || self.location.href).href, man = await (await fetch(url)).json();
++  if (!man || man.format !== 'cm-live-assets' || man.version !== 1) throw new Error('countermeasure manifest: format');
++  const get = async (f) => { const b = await fetchBytes(new URL(f.path, url).href), s = await sha256(b); if (s !== f.sha256) throw new Error(f.path + ': sha256 ' + s + ' != manifest ' + f.sha256); return b; };
++  const [wasm, packed] = await Promise.all([get(man.wasm), get(man.units)]);
++  const pack = new Uint8Array(await new Response(new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
++  return CmLive.create({ ex, h, wasm, pack, unit, sliders: c.sliders || {}, random: c.random });
++}
++
+ async function instantiate(mod) {
+   const inst = await WebAssembly.instantiate(mod, { env: { fm_trap: (c) => { trapCode = c >>> 0; } } });
+   return inst.exports;
+@@ -292,6 +313,7 @@ async function load(d) {
+   keysPtr = ex.fm_alloc(32) >>> 0; rowPtr = ex.fm_alloc(ROW_BYTES) >>> 0; outsPtr = ex.fm_alloc(302) >>> 0;
+   targetPtr = ex.fm_alloc(80) >>> 0; recPtr = ex.fm_alloc(FMIN_BYTES) >>> 0; lookPtr = ex.fm_alloc(16) >>> 0; cameraPtr = ex.fm_alloc(104) >>> 0;
+   if (typeof ex.fm_step_record !== 'function' || typeof ex.fm_look !== 'function' || typeof ex.fm_camera !== 'function') throw new Error('fm.wasm without fm_step_record / fm_look / fm_camera');
++  cm = d.cm ? await loadCm(d.cm, unit || 'saab_jas39c') : null;
+   tick = 0; trapped = null; failed = null; trapCode = 0;
+   ex.fm_outs(outsPtr);
+   const s = current(outsPtr);
+@@ -301,7 +323,8 @@ async function load(d) {
+   delete t.t0;
+   return { type: 'ready', tick: 0, ...s, p2: dg ? dg.p2 : null, row: dg ? dg.row : null,
+     load: { ...t, wasm_sha256: wasmSha, snapshot_raw_sha256: rawSha, snapshot_parts: man.snapshot.parts.length, snapshot_encoding: man.snapshot.encoding,
+-      warm, cap_ticks: capTicks, digest: digestMode, fuel_v: fuelV, view: view ? { ...view } : null, unit, overlay_sha256: ov ? ov[2] : null, memory_bytes: mem.buffer.byteLength } };
++      warm, cap_ticks: capTicks, digest: digestMode, fuel_v: fuelV, view: view ? { ...view } : null, unit, overlay_sha256: ov ? ov[2] : null,
++      cm: cm ? { counts: cm.core.counts(), guns: cm.info.guns } : null, memory_bytes: mem.buffer.byteLength } };
+ }
+ 
+ // An internal (non-model) failure at tick t: the run cannot go on, but this is not the model limit.
+@@ -344,10 +367,11 @@ function step(d) {
+   if (thrown) return fail(d.tick, 'fm_step threw without a model trap: ' + errText(thrown));
+   if (rc) return fail(d.tick, 'fm_step returned 0x' + rc.toString(16) + ' without a model trap: ' + cstr(ex.fm_last_error(h)));
+   let s;
+-  try { s = current(ex.fm_state(h) >>> 0); } catch (e) { return fail(d.tick, errText(e)); }
++  let scene = null;
++  try { s = current(ex.fm_state(h) >>> 0); if (cm) scene = cm.tick(d.tick, d.cm | 0); } catch (e) { return fail(d.tick, errText(e)); }
+   const dg = digestMode === 'every' || d.digest ? digestRow() : null;
+   if (dg && dg.rc) return fail(d.tick, dg.error);
+-  return { tick: d.tick, ...s, p2: dg ? dg.p2 : null, row: dg ? dg.row : null, tick_ms: tickMs };
++  return { tick: d.tick, ...s, p2: dg ? dg.p2 : null, row: dg ? dg.row : null, cm: scene, tick_ms: tickMs };
+ }
+ 
+ // Messages are handled strictly in arrival order, one at a time (a tick posted while the load is still
+@@ -358,7 +382,7 @@ async function handle(d) {
+     if (d && d.type === 'load') return self.postMessage(await load(d));
+     if (d && d.type === 'digest') {
+       if (!ex || h <= 0) return self.postMessage({ type: 'error', error: 'digest before load' });
+-      return self.postMessage({ type: 'digest', tick, ...digestRow() });
++      return self.postMessage({ type: 'digest', tick, ...digestRow(), cm: cm ? cm.digest() : null });
+     }
+     if (d && d.type === 'free') { if (ex && h > 0) ex.fm_free(h); h = 0; return self.postMessage({ type: 'freed' }); }
+     if (d && Number.isInteger(d.tick)) return self.postMessage(step(d));

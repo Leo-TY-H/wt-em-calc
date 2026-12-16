@@ -131,8 +131,9 @@ without a network. For the status refresh this fixes:
 - The launcher files give, for all 13: `shotFreq` 100, `bullets` 90, `cannon` false,
   `bUseHookAsRel` true, `recoilMultiplier` 0; 12 of 13: `shotFreqRndK` 0, `reloadTime`
   48, `bulletsCluster` 1 (one has 0), `mass` 0 (one has 0.15); 11 of 13 are not belts.
-  `shootingCharge` is absent, so the loader's default −1 stays and the charge branch
-  of admission is not taken.
+  Corrected 2026-12-16: `shootingCharge` is present with value 0 in all 13 files (the
+  catalogue used at first keeps a selection of keys). The start states are now loaded
+  from the whole installed files, so admission sees 0, not the loader's default −1.
 
 - `+4d8`: the loader stores 0xff (`141464270`) unless the mount lists
   `bulletSetAvailiable` values; no countermeasure mount does.
@@ -253,6 +254,51 @@ delivery is still a service that answers nothing.
 
 For countermeasures the property record's `+160` is null, so the body always calls the shot
 routine itself (`recovery-rng-and-mass.md` section 2, correction).
+
+## 4d. Values that decide launch direction and lifetime (2026-12-16)
+
+- `[147bbde80]+0x35` is the realistic-gunnery switch of the difficulty settings. Inferred,
+  not read from a writer: six consecutive floats `+0x74..+0x88` are used as scatter factors
+  by vehicle kind in exactly the order of gameparams `bulletDeltaMultiplier`, `..Vert`,
+  `..Air`, `..AirVert`, `..Tank`, `..TankVert`; `+0x35` scales rocket lifetime by
+  `rocketArcadeTimeLifeMult` when clear and is the twin of the per-gun `realisticGunnery`.
+  Presets: 0 in arcade, 1 in realistic and simulator. The core uses 1. The lifetime factor
+  is 1.0 in the current gameparams anyway, so the switch only matters for `sizeSalvo` on
+  guns that are not `separate` (14 of 253 mounts, two rounds per release).
+- Scatter (`1413e1110`, `1437d95c0`): angle from the entry's `maxDeltaAngle` if positive,
+  else the launcher's, which is 0.1 degrees in all 13 files. The entry reads the key from
+  the `bullet` block (`1413ee974`), where no countermeasure has it; the 25 and 5 degrees in
+  the files belong to the nested `rocket` block and are not used here. Times the setting
+  above (1.0), the gun's `spread` (1.0) and the owner's factors `+0x18a0/+0x18a4` (1.0
+  without modifications, `14049019e`).
+- Update arguments (`140e4803f..140e4816f`): previous pose FM`+1580`, current pose `+1558`
+  (each 40 bytes: position f64x3, attitude f32x4), previous velocity `+68`, current
+  velocity `+15b0`, both narrowed to floats. The record also takes the body rates, from
+  `+15e0` or `+8870` depending on `+a0bf` bit 0 and `+8308`. `+8870` is `+15e0` plus an extra term from
+  `143189870`; the core uses `+15e0` for both (open: when the term is not zero).
+  In the flight-model port (2.59.0.92) `+15e0` was checked against the change of attitude
+  over a tick: equal to the body rate with the sign turned, to two digits.
+- Mount frame: the loader's last store puts the mount's emitter frame in both gun `+98` and
+  `+c8` (`14146a158`, `141464518`).
+
+## 4e. Calls the core answers itself (2026-12-16)
+
+| Call | Answer | Why |
+| --- | --- | --- |
+| allocator slot `+18`, `146c07c2c` | zeroed block; freed decoys are reused | memory |
+| `1431017f0` | runs `141000790` on the owner at once | event `on_shell_launched`, synchronous |
+| `1405ee490`, `1405eeaf0`, `1405ee9f0` | decoy enters or leaves the scene list | component storage |
+| `140fba740` | −1e10, flag 0 | no water (`current-cm-collision.md`) |
+| `1403b93b0` / `1403b5cf0` / `1403b63a0` | 1.0 / −1 / false | `ammo_stowage` component; an aircraft has none. These are the functions' own answers without it |
+| `1403b7cd0`, `1403b82c0` | 0 | weapon damage components, intact |
+| `14031c2e0` | nothing | collision query; a countermeasure's contact has no effect on it |
+| `1430d6670` | nothing | at the deadline, queues message `404a1fd4` to the entity (weapon state changed) |
+| `141017bb0`, `1430cbd30`, `1430d45a0`, owner slot `+300` | nothing | shot messages and script events; `141017bb0` writes owner `+189c` only |
+| `14166db30`, `14166e130`, `141663630`, `140fdea70` | nothing | shot effects and sound, recoil (multiplier 0); gun fields `+54c`, `+664`, `+668`, `+8d0` are read by effect code only |
+| `141c67480`, `141c67540`, `141416f00`, `14143d510` | nothing | trail effect objects, light, parachute (none) |
+| `1430e72a0`, `144103ae0`, `143386740`, `141110570` | nothing | profiler, log, wrapper release, owner lookup (a countermeasure's `+84` is 0, so its frame takes the same path with or without the owner) |
+
+Any other call stops the run with its address.
 
 ## 5. Status
 

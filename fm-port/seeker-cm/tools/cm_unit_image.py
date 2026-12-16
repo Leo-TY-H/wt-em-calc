@@ -180,6 +180,15 @@ def load_sources():
     mounts = {r['id']: r for r in map(json.loads, (ROOT / 'outputs/seeker-cm-recovery/cm-assembly-common.jsonl').read_text().splitlines())}
     props = json.loads((KEPT / 'cm-rocket-properties.json').read_text())['profiles']
     inputs = json.loads((KEPT / 'ir-cm-inputs.json').read_text())['profiles']
+    # The catalogue keeps a selection of keys; the loaders must see every key of the file.
+    for asset, launcher in cat['launchers'].items():
+        whole = json.loads(gzip.open(CODEX / 'installed' / (asset[:-4] + '.json.gz')).read())
+        launcher['fields'] = {k: v for k, v in whole.items() if not isinstance(v, (dict, list)) or k in ('cmOffset', 'recoilSpeedMul')}
+        for option in launcher['options']:
+            node = whole
+            for step in option['path']:
+                node = node[int(step)] if isinstance(node, list) else node[step]
+            option['bullet_fields'] = node
     return dict(launchers={k.split('/')[-1]: v for k, v in cat['launchers'].items()},
                 model={a['id']: a['model'] for a in cat['aircraft']}, frames=frames['models'], mounts=mounts,
                 props={(p['asset'].split('/')[-1], tuple(map(str, p['path']))): p for p in props}, prop_bytes=(KEPT / 'cm-rocket-properties.bin').read_bytes(),
