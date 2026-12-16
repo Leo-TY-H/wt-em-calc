@@ -57,6 +57,7 @@ struct Engine {
     void reset(){
         for(auto& b:block)b=0;regions[0]=Region{layout::base,block,layout::size,true};region_count=1;
         machine=Machine{};machine.regions=regions;machine.region_count=1;machine.instruction_limit=0;
+        machine.near_data=block;machine.near_base=layout::base;machine.near_size=layout::size-16;
         controls=CoreControls{};gun_count=0;posed=false;tick=0;live_high=0;next_id=1;free_count=0;heap_used=0;
         fused=false;now=0.f;current_gun=0;status=0;fault=0;unknown=0;request_count=0;previous=EnginePose{};
         wt_sensor::gun_lift::stop_address=0;wt_sensor::gun_lift::thread_block=layout::thread;

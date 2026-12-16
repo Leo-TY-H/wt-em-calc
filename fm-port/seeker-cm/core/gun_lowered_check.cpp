@@ -45,7 +45,8 @@ int main(int argc,char** argv){
     for(unsigned j=0;j<count;++j){U64 base,size;unsigned writable;if(!read_exact(f,&base,8) || !read_exact(f,&size,8) || !read_exact(f,&writable,4))return 3;
         data[j].resize(size);if(!read_exact(f,data[j].data(),size))return 3;regions[j]=Region{base,data[j].data(),size,writable!=0};}
     std::fclose(f);
-    Machine m;m.regions=regions.data();m.region_count=count;m.instruction_limit=300000000;
+    Machine m;for(auto& r:regions)if(start[5]>=r.base && start[5]<r.base+r.size){m.near_data=r.data;m.near_base=r.base;m.near_size=r.size-16;}
+    m.regions=regions.data();m.region_count=count;m.instruction_limit=300000000;
     bool known=false,ok=true;unsigned ticks=argc==7?unsigned(std::atoi(argv[4])):1;
     for(unsigned k=1;k<=ticks && ok;++k){
         if(argc==7){

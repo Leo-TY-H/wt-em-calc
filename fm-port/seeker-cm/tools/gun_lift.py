@@ -16,6 +16,7 @@ Writes fm-port/seeker-cm/core/gun_lowered.cpp by default and prints a report.
 """
 import hashlib
 import json
+import re
 import struct
 import sys
 from pathlib import Path
@@ -72,6 +73,19 @@ FUNCTIONS = {
 LEAF = {0x14039c890: 0x14039ca14, 0x1413efa20: 0x1413efa30, 0x1413f0e20: 0x1413f0e37,
         0x1414158d0: 0x1414158d8, 0x1413ef960: 0x1413efa12, 0x1413d4410: 0x1413d4419, 0x1400ec570: 0x1400ec573,
         0x1413df9e0: 0x1413dfa3f, 0x1413ef8f0: 0x1413ef8ff}
+# an access at a constant distance from the stack pointer: the frame is checked once on entry
+STACK = re.compile(r'm\.(readv?|writev?)\(\(m\.g\[4\]([+-]0x[0-9a-f]+ull)?\),')
+
+
+def local_form(text):
+    """The base translation's vector text in terms of gun_lift::Vec."""
+    text = re.sub(r'Vector\{\{([^{}]*)\}\}', r'Vec::of(\1)', text)
+    text = re.sub(r'=\{\{([^{}]*)\}\};', r'=Vec::of(\1);', text)
+    text = re.sub(r'\bVector\b', 'Vec', text)
+    text = re.sub(r'([\w.\[\]]+)\.v\[(\d)\]=([^;]+);', r'\1.u(\2,\3);', text)
+    return re.sub(r'\.v\[(\d)\]', r'.u(\1)', text)
+
+
 SIGN = {'js': 'm.sign', 'jns': '!m.sign'}
 
 
@@ -96,6 +110,25 @@ class GunLower(Lower):
             elif section and section['name'] == '.data':
                 self.globals[hex(address)] = max(8, self.globals.get(hex(address), 0))
         return super().address(ins, op)
+
+    def literal(self, ins, op):
+        """Bytes of an operand in the executable's immutable data, or None."""
+        if op.type != cs.x86.X86_OP_MEM or op.mem.base != cs.x86.X86_REG_RIP or op.mem.index or op.mem.segment:
+            return None
+        address = ins.address + ins.size + op.mem.disp
+        section = next((s for s in self.pe.sections if s['va'] <= address < s['va'] + s['size']), None)
+        return self.pe.read(address, op.size) if section and section['name'] == '.rdata' else None
+
+    def scalar(self, ins, op):
+        data = self.literal(ins, op)
+        return super().scalar(ins, op) if data is None else self.integer(int.from_bytes(data, 'little'))
+
+    def vector(self, ins, op):
+        data = self.literal(ins, op)
+        if data is None:
+            return super().vector(ins, op)
+        words = struct.unpack('<4I', data.ljust(16, b'\0')[:16])
+        return 'Vector{{%s}}' % ','.join('0x%xu' % w for w in words)
 
     def stop(self, ins, why):
         self.unsupported.append('%x %s %s (%s)' % (ins.address, ins.mnemonic, ins.op_str, why))
@@ -148,7 +181,7 @@ class GunLower(Lower):
                     target = o[0].imm
                     self.calls.add(hex(target))
                     if target in self.functions:
-                        return f'm.push({self.integer(ins.address + ins.size)});if(!{self.functions[target]}(m))return false;'
+                        return f'm.push({self.integer(ins.address + ins.size)});if(!direct(m,{self.functions[target]}))return false;'
                     self.services.add(target)
                     return f'if(!service(m,{self.integer(target)},{site}))return false;'
                 # through a register or a vtable slot: a lowered routine runs with the game's own
@@ -269,14 +302,14 @@ class GunLower(Lower):
             if i.mnemonic in ('call', 'jmp', 'ret') or i.mnemonic.startswith('j'):
                 if j + 1 < len(instructions):
                     targets.add(instructions[j + 1].address)
-        lines = ['bool ' + name + '(Machine& m){']
+        lines = ['bool ' + name + '(Machine& outer){Fast m(outer);']
         for j, i in enumerate(instructions):
             if i.address in targets:
                 end = j + 1
                 while end < len(instructions) and instructions[end].address not in targets:
                     end += 1
                 lines.append(f'L{i.address:x}: if(!m.step({end - j}))return stopped({self.integer(i.address)});')
-            body = self.emit(i)
+            body = local_form(STACK.sub(lambda s: 'm.s%s(%s,' % (s.group(1), (s.group(2) or '+0x0ull')), self.emit(i)))
             if i.mnemonic.startswith('j') and i.operands[0].type == cs.x86.X86_OP_IMM and i.mnemonic != 'jmp' and i.operands[0].imm not in starts:
                 body = self.stop(i, 'conditional jump out of the routine')
             lines.append(f'// {i.address:x}: {i.mnemonic} {i.op_str}\n' + body)
