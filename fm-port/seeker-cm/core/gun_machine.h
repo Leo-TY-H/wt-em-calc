@@ -16,6 +16,8 @@ bool is_lowered(U64 target);
 // Address of the first block not entered because the run had already failed; the cause
 // is in the block before it.
 inline U64 stop_address=0;
+// Guest address of the stand-in thread block; gs:[0x58] is read from it.
+inline U64 thread_block=0x3002c0000ull;
 inline bool stopped(U64 address){if(!stop_address)stop_address=address;return false;}
 // A jump that leaves its routine: the target returns to this routine's caller.
 inline bool tail(Machine& m,U64 target,U64 site){

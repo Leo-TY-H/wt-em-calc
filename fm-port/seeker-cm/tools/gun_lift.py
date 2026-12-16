@@ -46,6 +46,8 @@ FUNCTIONS = {
     0x14142ea50: 'rocket_physics_init', 0x141416040: 'rocket_setup', 0x141424cf0: 'shell_first_frame',
     0x143459340: 'frame_interpolate', 0x14142f3c0: 'shell_start', 0x143c40380: 'launch_velocity',
     0x143c40890: 'launch_quaternion',
+    # the request queue, the round counter of +a8, and two small getters
+    0x1413e13d0: 'gun_queue', 0x14144ed10: 'gun_rounds', 0x1413df9e0: 'entry_properties', 0x1413ef8f0: 'gun_external',
     # the projectile pass over all decoys, and one decoy's frame with its lifetime test
     0x140308040: 'move_rockets', 0x141413990: 'rocket_frame', 0x14141ee10: 'shell_frame', 0x14084b000: 'vector_is_bad',
     0x1413d4410: 'rocket_path_length', 0x1400ec570: 'leaf_false',
@@ -68,7 +70,8 @@ FUNCTIONS = {
 }
 # routines without an unwind entry: explicit end addresses
 LEAF = {0x14039c890: 0x14039ca14, 0x1413efa20: 0x1413efa30, 0x1413f0e20: 0x1413f0e37,
-        0x1414158d0: 0x1414158d8, 0x1413ef960: 0x1413efa12, 0x1413d4410: 0x1413d4419, 0x1400ec570: 0x1400ec573}
+        0x1414158d0: 0x1414158d8, 0x1413ef960: 0x1413efa12, 0x1413d4410: 0x1413d4419, 0x1400ec570: 0x1400ec573,
+        0x1413df9e0: 0x1413dfa3f, 0x1413ef8f0: 0x1413ef8ff}
 SIGN = {'js': 'm.sign', 'jns': '!m.sign'}
 
 
@@ -109,7 +112,7 @@ class GunLower(Lower):
             if k in ('nop', 'cld'):
                 return ''
             if k == 'mov' and ins.op_str.endswith('gs:[0x58]'):
-                return put('m.read(0x3002c0058ull,8)')  # the thread block's TLS array pointer
+                return put('m.read(thread_block+0x58,8)')  # the thread block's TLS array pointer
             if any(op.type == cs.x86.X86_OP_MEM and op.mem.segment for op in o):
                 return self.stop(ins, 'segment')
             if k.startswith('lock '):

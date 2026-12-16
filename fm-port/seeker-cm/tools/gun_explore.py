@@ -496,6 +496,8 @@ def main():
             e.m.mem_write(OBJECTS['world'][0] + 0x400, struct.pack('<Q', OBJECTS['aux5'][0]))  # player controller
             e.m.mem_write(OBJECTS['world'][0] + 0x3d8, struct.pack('<Q', at + 0x3000))  # level object: +478 water datum 0
             print('decoy %d: %s %s' % (n, row['asset'].split('/')[-1], '/'.join(map(str, row['path']))))
+    if '--ctor-frames' in args:
+        print('constructed frames:', [['%.3g' % v for v in struct.unpack('<12f', bytes(e.m.mem_read(gun + f_, 48)))] for f_ in (0x98, 0xc8, 0xf8, 0x128, 0x158, 0x188, 0x1b8)])
     if '--create' in args:  # what the factory 141439a30 needs: allocator and class table
         table = OBJECTS['registry'][0] + 0x280
         e.m.mem_write(table, struct.pack('<IIQ', 0x2c8f7a75, 0, 5))  # class key; its index at +8
@@ -575,6 +577,9 @@ def main():
             by.setdefault(name, []).append('+%x/%d' % (off, size))
         for name, items in by.items():
             print('reads %s (%d): %s' % (name, len(items), ' '.join(items)))
+        if '--readers' in args:
+            for (name, off, size), rip_ in sorted(e.reads.items()):
+                if name in ('arg2', 'arg3', 'arg4', 'arg5', 'gun', 'params', 'aux0', 'aux1', 'config', 'settings', 'fm', 'owner', 'world'): print('reader %s+%x/%d at %x fn %x' % (name, off, size, rip_, (e.im.chunk(rip_) or (0,))[0]))
         print('globals read (%d): %s' % (len(e.globals), ' '.join('%x/%d' % k for k in sorted(e.globals))))
     for i, a_ in enumerate(args):
         if a_ == '--cover':  # merge executed instructions and branch outcomes into a JSON file

@@ -11,7 +11,7 @@ struct Vector {
 struct Region {U64 base;U8* data;U64 size;bool writable;bool zero=false;};
 struct Machine {
     U64 g[16]{};Vector x[16];bool carry=false,zero=false,sign=false,overflow=false,failed=false,fused=false;
-    Region* regions=nullptr;unsigned region_count=0;U64 instructions=0,instruction_limit=0;
+    Region* regions=nullptr;unsigned region_count=0;U64 instructions=0,instruction_limit=0,missing=0;  // missing: first address no region holds
     U64 page_tag[16]{};unsigned page_region[16]{};
     U8* locate(U64 address,unsigned n,bool write){
         alignas(16) static const U8 zero_bytes[16]{};
@@ -22,7 +22,7 @@ struct Machine {
         for(unsigned j=0;j<region_count;++j){auto& r=regions[j];if(address>=r.base && address-r.base<=r.size && n<=r.size-(address-r.base)){
             if(write && (!r.writable || r.zero)){failed=true;return nullptr;}page_tag[slot]=page;page_region[slot]=j;if(r.zero){if(n>16){failed=true;return nullptr;}return const_cast<U8*>(zero_bytes);}
             if(!r.data || address-r.base>0xffffffffull){failed=true;return nullptr;}return r.data+unsigned(address-r.base);}}
-        failed=true;return nullptr;
+        if(!failed)missing=address;failed=true;return nullptr;
     }
     U64 read(U64 address,unsigned n){U64 out=0;if(n>8){failed=true;return 0;}auto* p=locate(address,n,false);if(p)__builtin_memcpy(&out,p,n);return out;}
     Vector readv(U64 address,unsigned n){Vector out;if(n>16){failed=true;return out;}auto* p=locate(address,n,false);if(p)__builtin_memcpy(&out,p,n);return out;}
