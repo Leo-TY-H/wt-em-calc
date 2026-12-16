@@ -1,6 +1,6 @@
 """Whole-tick check: the core against the game's instructions, from the same jet image.
 
-Usage: cm_engine_check.py REFERENCE_REPO ACES_EXE [UNIT:KEYS ...]
+Usage: cm_engine_check.py REFERENCE_REPO ACES_EXE [--no-build] [UNIT:KEYS ...]
 core/cm_engine_test (built here with WSL g++) flies a script of key presses. The same image,
 poses and selector requests then go through the original instructions in Unicorn, in the
 same order with the same answers at the boundary. Objects, decoys, stack and image pages must
@@ -88,18 +88,29 @@ def original(b, info, loads, poses, requests):
             call(b, 0x140308040, (), rcx=s + 0x30, rdx=s + u.SCENE_CHUNK)
             high = len(bytes(m.mem_read(s + u.SCENE_ACTIVE, u.SCENE_CAP)).rstrip(b'\0'))
         previous = pose
+    # after the flight the test program asks every dispenser for its mass, position and drag
+    mass = drag = 0.0
+    xmm0 = lambda: struct.unpack('<f', q('<I', m.reg_read(x.UC_X86_REG_XMM0) & 0xffffffff))[0]
+    for j in range(len(loads)):
+        call(b, 0x1413ef750, (), rcx=AT['gun'] + 0x1000 * j, rdx=AT['stack'] + 0x100)
+        mass += xmm0()
+        call(b, 0x1413ef900, (), rcx=AT['gun'] + 0x1000 * j)
+        drag += xmm0()
+    return 'dispensers add %.3f kg, drag %.6f' % (mass, drag)
 
 
 def main():
     ref, binary = sys.argv[1], sys.argv[2]
     OUT.mkdir(parents=True, exist_ok=True)
-    subprocess.run([sys.executable, '-B', str(HERE / 'gun_lift.py'), ref, binary], check=True, capture_output=True)
-    build = subprocess.run(['wsl.exe', '--exec', 'g++', '-std=c++17', '-O2', '-ffp-contract=off', '-fno-fast-math', '-fno-math-errno', '-include', 'cmath',
+    cases = [a for a in sys.argv[3:] if a != '--no-build']
+    skip = len(cases) != len(sys.argv[3:])
+    if not skip: subprocess.run([sys.executable, '-B', str(HERE / 'gun_lift.py'), ref, binary], check=True, capture_output=True)
+    build = subprocess.run(['wsl.exe', '--exec', 'true'] if skip else ['wsl.exe', '--exec', 'g++', '-std=c++17', '-O2', '-ffp-contract=off', '-fno-fast-math', '-fno-math-errno', '-include', 'cmath',
                             '-o', wsl(OUT / 'cm_engine_test'), wsl(u.ROOT / 'fm-port/seeker-cm/core/cm_engine_test.cpp')], capture_output=True, text=True)
     if build.returncode:
         print(build.stderr[:3000]); return 2
     src, bad = u.load_sources(), 0
-    for case in sys.argv[3:] or DEFAULT:
+    for case in cases or DEFAULT:
         unit, keys = case.split(':')
         d = OUT / unit; d.mkdir(exist_ok=True)
         b = u.Builder()
@@ -127,9 +138,10 @@ def main():
         requests = {}
         for line in (d / 'requests.txt').read_text().splitlines():
             v = list(map(int, line.split())); requests.setdefault(v[0], []).append(v[1:])
-        original(b, info, loads, [raw[i:i + 88] for i in range(0, len(raw), 88)], requests)
+        weights = original(b, info, loads, [raw[i:i + 88] for i in range(0, len(raw), 88)], requests)
         memory = (d / 'memory.bin').read_bytes()
-        differences = 0
+        differences = int(weights not in run.stdout)
+        if differences: print('  mass or drag differs, original: ' + weights)
         for name, (base, size) in u.LAYOUT.items():
             mine, theirs = memory[base - 0x300000000:base - 0x300000000 + size], bytes(b.m.mem_read(base, size))
             diff = [i for i in range(size) if mine[i] != theirs[i]]

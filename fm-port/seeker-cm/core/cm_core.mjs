@@ -60,6 +60,15 @@ export class CmCore {
     return this.info;
   }
 
+  // A throwaway flight with releases, so the browser has compiled the code before tick 1.
+  // start() afterwards loads the image again and clears everything.
+  warm(ticks = 120) {
+    this.start();
+    const pose = new Uint8Array(88), v = new DataView(pose.buffer);
+    v.setFloat64(8, 3000, true); v.setFloat32(36, 1, true); v.setFloat64(40, 250, true);
+    for (let k = 1; k <= ticks; k++) this.step(k % 4 === 2 && k < 40 ? KEY_FLARE | KEY_CHAFF : 0, pose, k * CM_STEP);
+  }
+
   step(keyBits, pose, time) {
     this.bytes().set(pose);
     const code = this.x.cm_step(keyBits, time);

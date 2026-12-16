@@ -33,7 +33,7 @@ let fmMs = 0, cmMs = 0, worst = 0, most = 0;
 for (let k = 1; k <= n; k++) {
   const t0 = performance.now(); step(k < 120 ? 6 : 0, k < 240 ? -10 : 0);
   const t1 = performance.now(); const r = cm.tick(k, bits[keys[k - 1]] ?? 0);
-  const t2 = performance.now(); fmMs += t1 - t0; cmMs += t2 - t1; if (k > 100) worst = Math.max(worst, t2 - t1); most = Math.max(most, r.decoys.length);
+  const t2 = performance.now(); fmMs += t1 - t0; cmMs += t2 - t1; worst = Math.max(worst, t2 - t1); most = Math.max(most, r.decoys.length);
   if (k === 20 || k === 60 || k === n) {
     const p = pose(), d = r.decoys[0];
     console.log(`tick ${k}: jet at ${p.slice(0, 3).map((v) => v.toFixed(1)).join(' ')}, ${r.decoys.length} decoys, left ${JSON.stringify(r.counts)}, digest ${cm.digest()}` +
@@ -41,5 +41,5 @@ for (let k = 1; k <= n; k++) {
   }
 }
 const m = cm.mass(), view = new DataView(m.rows.buffer);
-console.log(`flight model ${(fmMs / n).toFixed(2)} ms a tick, countermeasures ${(cmMs / n).toFixed(2)} ms, worst after warm-up ${worst.toFixed(2)} ms, most decoys ${most}`);
+console.log(`flight model ${(fmMs / n).toFixed(2)} ms a tick, countermeasures ${(cmMs / n).toFixed(2)} ms, worst ${worst.toFixed(2)} ms, most decoys ${most}`);
 console.log('mass rows kg', Array.from({ length: m.rows.length / 36 }, (_, i) => view.getFloat32(36 * i, true).toFixed(3)).join(' '), 'drag', m.drag.toFixed(6));

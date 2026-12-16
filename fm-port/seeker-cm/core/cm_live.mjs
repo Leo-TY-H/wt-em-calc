@@ -15,6 +15,7 @@ export class CmLive {
     const live = new CmLive();
     live.ex = ex; live.h = h;
     live.core = await CmCore.create(wasm, image);
+    live.core.warm();
     live.info = live.core.start({ sliders, random, unitId });
     live.ptr = ex.fm_alloc(88) >>> 0;
     const rc = ex.fm_sensor_roots(h, live.ptr) >>> 0;
