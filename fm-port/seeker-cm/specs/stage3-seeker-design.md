@@ -30,10 +30,19 @@ between. Nothing inside `flight_update` moves.
 | `fins`, `orientation_auxiliary`, `factors` | state bytes `+58`, `+60`, `+68` |
 | `Controllers` (PID records) | stay in the engine, changed by the callbacks |
 
-Open before building on it: that the three services take the same arguments in both builds,
-compared on the instructions (`14550c180`, `14550e570`, `14550f630` in 2.61). The engine's
-extra inputs (`clocks`, `matrix_velocity_frame`) stay the engine's business.
+**The three services are the same in both builds (2026-12-17).** Counterparts in 2.59.0.92:
+`14550c180` = `1452bd550`, `14550e570` = `1452bf970`, `14550f630` = `1452c09a0`
+(`tools/build_match.py`). Same stack arguments and the same structure offsets. Run on the
+same random inputs (`tools/build_twin.py`, 600 each), every pair that returned gave the same
+result bit for bit: 542, 526 and 600; the rest faulted in both builds on random pointers.
+The executable of 2.59.0.34, which the engine was ported from, is not on this PC, so .92
+stands in for it.
 
+The seeker call itself did change: `144151df0` has one stack argument less than its 2.59.0.92
+counterpart `14400b0f0` and reads its properties at other offsets. Option A as first proposed
+would therefore not have fitted without an adapter.
+
+The engine's extra inputs (`clocks`, `matrix_velocity_frame`) stay the engine's business.
 ## 2. What the seeker looks at
 
 | Source | Producer | Component |
@@ -69,7 +78,7 @@ prelaunch lock ran on the real scene (`ir_manager_prelaunch.h`), not from a fill
 
 ## 5. Slices
 
-1. Seam: compare the three services' contracts in 2.59.0.34 and 2.61.0.69.
+1. Seam: compare the three services' contracts across builds. **Done**, section 1.
 2. Parent on the engine's controllers, native: same scene as the engine's point target, no
    decoys. Check: the flight stays close to the engine's own, and every difference is
    explained by a named 2.61 change.
