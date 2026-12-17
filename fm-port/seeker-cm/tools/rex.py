@@ -22,7 +22,8 @@ import numpy as np
 from capstone import Cs, CS_ARCH_X86, CS_MODE_64
 from capstone import x86_const as X
 
-BINARY = Path(r'D:\New folder\Games\War Thunder\win64\aces.exe')
+# The installed game moves on (2.63.0.13 since 2026-12-16); this is the pinned copy.
+BINARY = Path(__file__).resolve().parents[3] / 'references' / 'native' / 'aces-2.61.0.69.exe'
 BINARY_SHA256 = 'fe6c093ce4133d98aaf93c89ce9f0643d3b57f862ecbe26bc5cb834725f821d6'
 
 

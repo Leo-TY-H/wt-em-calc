@@ -112,7 +112,7 @@ With no rows at all the engine would load flares only.
 ## 6. Mass (with the Fly it live thread)
 
 The game's collector `1431a06f0` asks each weapon for its mass and drag rows on a
-refresh tick (`tick % 44 == id % 44`); the dispenser's row is first-entry mass times
+refresh tick (every tick for the player's jet; `tick % 44 == id % 44` only for less detailed units); the dispenser's row is first-entry mass times
 the synchronized count, plus the launcher's own mass, plus drag while external
 (`current-cm-loadout.md`). In the flight-model port the collector is translated code
 that reaches the weapons through guest virtual calls. The change is delivered as

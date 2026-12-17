@@ -53,15 +53,19 @@ as the base snapshot does.
 
 ## Mass rows
 
-In the game the flight model asks each weapon for its mass, position and drag on a refresh
-tick (`1431a06f0`, when `tick % 44 == unit id % 44`) and then sums them (`1431f3c70`). The
+In the game the flight model asks each weapon for its mass, position and drag
+(`1431a06f0`) and then sums them (`1431f3c70`). For the player's jet this happens every tick;
+`tick % 44 == unit id % 44` is the branch for less detailed units (corrected 2026-12-16 from
+the 2.59.0.92 listing, project file `fm-port/cm2b/CM2B.md`). The
 refresh runs inside the flight-model step, before the weapons fire in the same tick, so it
 sees the state after the previous tick's weapons.
 
 `CmLive.mass()` returns exactly what the game's getters return: `rows`, 36 bytes per
 dispenser (mass f32 at 0, position f32x3 at 0x14, word 0xff00 at 0x20, the rest zero), and
-`drag`, the sum for FM `+8248` in 2.61 numbering. Host input needed: before
-`fm_step_record` of a refresh tick, the rows and the drag from after the previous tick. The
+`drag`, the sum for FM `+8248` in 2.61 numbering. It is summed as the game does: floats, from
+zero, in the order of the weapon array. It equals the game's value as long as no other weapon
+has rows; if other weapons are added, the drag must be added weapon by weapon instead. Host input needed: before
+`fm_step_record` of each tick, the rows and the drag from after the previous tick. The
 rows depend only on the log and the core, so a native replay can either run the core beside
 the flight model or take them from the record. The size of the effect: a Gripen's standard
 load is 92 rounds of 1 kg.

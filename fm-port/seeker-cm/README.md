@@ -24,6 +24,11 @@ on executable/datamine recovery, implementation and targeted checks.
 The user superseded the original .92 binary instruction with the newer installed
 version. Its SHA-256 is
 `fe6c093ce4133d98aaf93c89ce9f0643d3b57f862ecbe26bc5cb834725f821d6`.
+The game updated itself to 2.63.0.13 on 2026-12-16, so the installed file is no longer this
+one. The pinned copy is `references/native/aces-2.61.0.69.exe` (133,183,056 bytes, same hash,
+not in git), exported from the local Ghidra project with `tools/ExportOriginal.java`. Storage
+over the 100 MB budget is for this input and the Ghidra project; remove both when the
+recovery ends.
 Recovery uses read-only PE bytes, unwind ranges and Capstone disassembly, plus
 the locally available Ghidra 11.0.3 headless importer for selected current
 functions. The separate historical Ghidra project is untouched. Original
